@@ -12,19 +12,21 @@ using namespace dwa;
 static const FLinearColor Elements[] = {       // fire, battle, air, earth, ice, machine, filth
 	{ 1, .32f, .04f }, { 1, .8f, .25f }, { .45f, .85f, 1 }, { .9f, .55f, .2f }, { .35f, .7f, 1 }, { .75f, .5f, 1 }, { .55f, .9f, .2f } };
 static const float FarAway = 200000;           // original units; everything without ground behind it is drawn here
-static const int32 Gym = 112, Park = 3330;      // World 1's training ground stands behind the door of World 3's training building
+static const int32 Park = 3330;
+static float GroundDepth(const DWDisc::FMap& M, const FVector3f& Ray);
+static const FVector2f TrainingDoor(930, 385);   // where Central Park's training building opens, in its painting
 
 ADWWorld::ADWWorld()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>("Root");
 	auto Mesh = [this](const TCHAR* Name) { auto* M = CreateDefaultSubobject<UProceduralMeshComponent>(Name); M->SetupAttachment(RootComponent); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false); return M; };
-	Backdrop = Mesh(TEXT("Backdrop")); Fruit = Mesh(TEXT("Fruit")); Glitter = Mesh(TEXT("Glitter"));
-	Fruit->SetTranslucentSortPriority(299); Glitter->SetTranslucentSortPriority(1000); Glitter->BoundsScale = 50;
+	Backdrop = Mesh(TEXT("Backdrop")); Blots = Mesh(TEXT("Blots")); Glitter = Mesh(TEXT("Glitter"));
+	Blots->SetTranslucentSortPriority(-1); Glitter->SetTranslucentSortPriority(1000); Glitter->BoundsScale = 50;
 	Sun = CreateDefaultSubobject<UDirectionalLightComponent>("Sun"); Sun->SetupAttachment(RootComponent); Sun->SetMobility(EComponentMobility::Movable);
 	Sun->DynamicShadowDistanceMovableLight = 60000; Sun->LightSourceAngle = 2.5f;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> B(TEXT("/Game/Materials/M_Backdrop")), P(TEXT("/Game/Materials/M_Piece")), A(TEXT("/Game/Materials/M_Icon")), S(TEXT("/Game/Materials/M_Spark"));
-	BackdropBase = B.Object; PieceBase = P.Object; IconBase = A.Object; SparkBase = S.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> B(TEXT("/Game/Materials/M_Backdrop")), P(TEXT("/Game/Materials/M_Piece")), A(TEXT("/Game/Materials/M_Blot")), S(TEXT("/Game/Materials/M_Spark"));
+	BackdropBase = B.Object; PieceBase = P.Object; BlotBase = A.Object; SparkBase = S.Object;
 }
 
 ADWWorld* ADWWorld::Get(const UObject* Context)
@@ -36,7 +38,13 @@ ADWCreature* ADWWorld::View(int32 Id) const { const auto* V = Views.Find(Id); re
 void ADWWorld::Say(const FString& Text, FLinearColor Colour)
 {
 	if (Messages.Num() && Messages.Last().Text == Text) { Messages.Last().Age = 0; return; }
-	Messages.Add({ Text, Colour }); if (Messages.Num() > 4) Messages.RemoveAt(0);
+	Messages.Add({ Text, Colour }); if (Messages.Num() > 2) Messages.RemoveAt(0);
+}
+FLinearColor ADWWorld::LightAt(FVector At) const
+{
+	const FVector O = At * DWDisc::UnitsPerMetre / 100; const FLinearColor C = Map.Nearby(Map.Project(FVector3f(O.X, -O.Z, -O.Y)));
+	const float L = FMath::Max(.004f, C.GetLuminance()); auto Hue = [L](float V) { return FMath::Lerp(1.f, FMath::Clamp(V / L, .5f, 1.6f), .2f); };
+	return FLinearColor(Hue(C.R), Hue(C.G), Hue(C.B)) * FMath::Lerp(.66f, 1.04f, FMath::SmoothStep(.005f, .22f, L)) * Shade;
 }
 float ADWWorld::Clock() const { return FMath::Frac(Sim.Time / DaySeconds + .35f) * 24; }
 
@@ -47,12 +55,10 @@ void ADWWorld::BeginPlay()
 	uint32 Seed = FMath::Rand() + 1; FParse::Value(FCommandLine::Get(), TEXT("DWSeed="), Seed);
 	for (int32 I = 0; I < CoreForms; ++I) DWDisc::FormFor(Forms()[I].Model);
 	Icons = DWDisc::Texture(TEXT("items.png"));
-	FruitSkin = UMaterialInstanceDynamic::Create(IconBase, this); FruitSkin->SetTextureParameterValue(TEXT("Tex"), Icons); FruitSkin->SetTextureParameterValue(TEXT("Next"), Icons);
 	Sim.Start(Seed, 0);
 	float At; if (FParse::Value(FCommandLine::Get(), TEXT("DWHour="), At)) Sim.Time = FMath::Frac(At / 24 + .65f) * DaySeconds;      // for checking evening and night
 	int32 First = Park; FParse::Value(FCommandLine::Get(), TEXT("DWMap="), First);
 	bReady = Travel(First, 0);
-	Say(TEXT("Your partner is waiting for you"), Hex(0xE9EFFF));
 }
 
 // ---- places ----
@@ -64,13 +70,13 @@ int32 ADWWorld::Mark(Vec P) const
 }
 int32 ADWWorld::Station() const
 {
-	if (Map.Id != Gym) return -1;       // the original training ground marks its six machines 81 to 86
-	for (int32 DY = -2; DY < 3; ++DY) for (int32 DX = -2; DX < 3; ++DX)
-	{
-		const int32 M = Mark({ Sim.Player.X + DX * .6f, Sim.Player.Y + DY * .6f });
-		if (M >= 81 && M <= 86) return M - 81;
-	}
-	return -1;
+	return Map.Id == Park && FVector::Dist2D(Ground(Sim.Player), TrainingPlace()) < 260 ? 0 : -1;
+}
+FVector ADWWorld::TrainingPlace() const
+{
+	if (Map.Id != Park) return FVector::ZeroVector;
+	const FVector3f R = Map.Ray(TrainingDoor.X, TrainingDoor.Y);
+	return FVector(DWDisc::ToEngine(Map.Eye + R * GroundDepth(Map, R)));
 }
 
 void ADWWorld::TravelSoon(int32 Id, int32 Door) { if (NextMap >= 0) return; NextMap = Id; NextDoor = Door; FadeTo = 1; }
@@ -79,7 +85,6 @@ bool ADWWorld::Travel(int32 Id, int32 Door)
 	DWDisc::FMap M;
 	if (!DWDisc::LoadMap(Id, M)) return false;
 	const bool bNew = M.Id != Map.Id; Map = MoveTemp(M);
-	if (Id == Gym) for (DWDisc::FEntrance& E : Map.Doors) { E.Map = Park; E.Entrance = 0; }
 	Region R; R.Id = Id; R.Side = Map.Side; R.Cell = Map.Cell; R.Walk.resize(Map.Ground.Num());
 	for (int32 I = 0; I < Map.Ground.Num(); ++I) R.Walk[I] = Map.Ground[I] < 128;
 	const bool bPeople = Map.Code.StartsWith(TEXT("TWN")) || Map.Code.StartsWith(TEXT("ROOM")) || Map.Code.StartsWith(TEXT("TEND")) || Map.Code.StartsWith(TEXT("MGEN"));   // towns and houses
@@ -101,10 +106,10 @@ bool ADWWorld::Travel(int32 Id, int32 Door)
 	R.Enter = { E.X / DWDisc::UnitsPerMetre, -E.Z / DWDisc::UnitsPerMetre };
 	for (auto& V : Views) V.Value->Destroy();
 	for (ADWCreature* G : Ghosts) G->Destroy();
-	Views.Reset(); Ghosts.Reset(); Plans.Reset(); Shots.Reset(); Sparks.Reset(); Numbers.Reset();
+	Views.Reset(); Ghosts.Reset(); Plans.Reset(); Shots.Reset(); Sparks.Reset(); Numbers.Reset(); Pops.Reset();
 	Sim.Enter(R);
 	BuildScenery();
-	if (Map.bStage && bNew) Say(Map.Code, Hex(0xE9EFFF));
+	if (bNew) SinceArrival = 0;
 	return true;
 }
 
@@ -127,7 +132,8 @@ void ADWWorld::BuildScenery()
 	Scenes.Reset(); Sheets.Reset(); Papers.Reset();
 	for (int32 H = 0; H < FMath::Max(1, Map.Hours); ++H)
 	{
-		Scenes.Add(DWDisc::Texture(FString::Printf(TEXT("maps/%03d_%d.jpg"), Map.Id, H)));
+		UTexture2D* Fine = DWDisc::Texture(FString::Printf(TEXT("maps/%03d_%dhd.jpg"), Map.Id, H));      // restored by tools/improve_art.py, when it has been run
+		Scenes.Add(Fine ? Fine : DWDisc::Texture(FString::Printf(TEXT("maps/%03d_%d.jpg"), Map.Id, H)));
 		Sheets.Add(Map.Pieces.Num() ? DWDisc::Texture(FString::Printf(TEXT("maps/%03d_%dp.png"), Map.Id, H)) : nullptr);
 	}
 	TArray<FVector> P, N; TArray<int32> T; TArray<FVector2D> UV; const int32 Step = 8, NX = Map.W / Step, NY = Map.H / Step;
@@ -163,7 +169,7 @@ void ADWWorld::BuildScenery()
 		TArray<FVector> FP, FN; TArray<FVector2D> FUV;
 		for (int32 K = 0; K < 4; ++K) { const float A = K == 1 || K == 2, B = K > 1; FP.Add(FVector(DWDisc::ToEngine(Map.Eye + Map.Ray(Map.W * A, Map.H * B) * NearDepth(Map)))); FN.Add(FVector::UpVector); FUV.Add(FVector2D(A, B)); }
 		V->CreateMeshSection_LinearColor(0, FP, { 0, 1, 2, 0, 2, 3 }, FN, FUV, {}, {}, false);
-		Front = DWDisc::Texture(FString::Printf(TEXT("maps/%03d_f.png"), Map.Id)); FrontSkin = UMaterialInstanceDynamic::Create(PieceBase, this);
+		Front = DWDisc::Texture(FString::Printf(TEXT("maps/%03d_fhd.png"), Map.Id)); if (!Front) Front = DWDisc::Texture(FString::Printf(TEXT("maps/%03d_f.png"), Map.Id)); FrontSkin = UMaterialInstanceDynamic::Create(PieceBase, this);
 		FrontSkin->SetTextureParameterValue(TEXT("Tex"), Front); FrontSkin->SetTextureParameterValue(TEXT("Next"), Front); V->SetMaterial(0, FrontSkin);
 	}
 	const float C = Clock(); SetHour(Map.Hours < 3 ? 0 : C >= 6 && C < 16 ? 0 : C >= 16 && C < 20 ? 1 : 2, true);
@@ -271,7 +277,7 @@ void ADWWorld::ReadLog()
 		case Event::Evolved: case Event::Reborn: if (V) Rise(V->GetActorLocation(), V->TopHeight() * 1.4f, 130); Say(Text, Signal); if (bMine) Later(1.1f, [W] { if (W.IsValid()) W->Cheer(); }); break;
 		case Event::Recruited: Say(Text, Green); if (V) { V->Cheer(); Burst(V->Middle(), 30, Green, 200, 12, true); } break;
 		case Event::Downed: Say(Text + TEXT(" Use a revival chip"), Red); break;
-		case Event::Ignored: Say(Text, Red); break;
+		case Event::Ignored: if (bMine) Say(Text, Red); break;
 		case Event::LevelUp: if (bMine) { Say(Text, Green); Later(1, [W] { if (W.IsValid()) W->Cheer(); }); } break;
 		default: break;
 		}
@@ -297,22 +303,42 @@ void ADWWorld::DrawSparks(float Dt)
 	if (P.Num()) { Glitter->CreateMeshSection_LinearColor(0, P, T, N, UV, Col, {}, false); Glitter->SetMaterial(0, SparkBase); }
 }
 
+int32 ADWWorld::FruitKind(int32 Plant)
+{
+	static const int32 Kinds[] = { 49, 44, 43, 55, 51, 48 };       // berries, mushrooms, greens and a banana, from the original pictures
+	return Kinds[Plant % 6];
+}
 void ADWWorld::DrawFruit()
 {
-	static const int32 Kinds[] = { 49, 44, 43, 55, 51, 48 };       // berries, mushrooms, greens and a banana, from the original icons
-	TArray<FVector> P, N; TArray<int32> T; TArray<FVector2D> UV;
-	const FVector R = FVector(DWDisc::Turned(Map.Right)), U = -FVector(DWDisc::Turned(Map.Down));
-	for (size_t K = 0; K < Sim.Plants.size(); ++K)
+	const int32 Count = Sim.Plants.size();
+	while (Crops.Num() < Count) { auto* F = NewObject<UDWFigure>(this); F->SetupAttachment(RootComponent); F->RegisterComponent(); Crops.Add(F); }
+	const float Towards = (-DWDisc::Turned(Map.Forward)).Rotation().Yaw - 90;
+	for (int32 I = 0; I < Crops.Num(); ++I)
 	{
-		const Food& F = Sim.Plants[K]; if (F.Amount < .3f) continue;
-		const float S = 12 + 16 * F.Amount; const int32 Id = Kinds[K % 6], I = P.Num();
-		const FVector At = Ground(F.Pos) + U * (S + 4 + (F.Amount > .95f ? FMath::Abs(FMath::Sin(Sim.Time * 3 + K)) * 9 : 0));
-		P.Append({ At - R * S - U * S, At + R * S - U * S, At + R * S + U * S, At - R * S + U * S }); for (int32 V = 0; V < 4; ++V) N.Add(U);
-		const float X = (Id % 16) / 16.f, Y = (Id / 16) / 8.f, W = 1 / 16.f, H = 1 / 8.f;
-		UV.Append({ { X, Y + H }, { X + W, Y + H }, { X + W, Y }, { X, Y } }); T.Append({ I, I + 1, I + 2, I, I + 2, I + 3 });
+		UDWFigure* V = Crops[I]; const bool bShow = I < Count && Sim.Plants[I].Amount > .25f; V->SetVisibility(bShow); if (!bShow) continue;
+		const Food& F = Sim.Plants[I]; const bool bRipe = F.Amount > .95f; const FVector At = Ground(F.Pos);
+		V->Show(2000 + FruitKind(I)); V->Tint = LightAt(At); V->SetWorldScale3D(FVector(1.3f * FMath::Lerp(.45f, 1.f, F.Amount)));
+		V->SetWorldLocationAndRotation(At, FRotator(0, Towards + FMath::Sin(I * 2.4f) * 30, 0));
+		if (bRipe && FMath::FRand() < .012f) Sparks.Add({ At + FVector(0, 0, 45) + FMath::VRand() * 22, FVector(0, 0, 14), 9, .7f, .7f, FLinearColor(1, .95f, .6f), false, 0 });   // ripe: a glint now and then
 	}
-	Fruit->ClearAllMeshSections();
-	if (P.Num()) { Fruit->CreateMeshSection_LinearColor(0, P, T, N, UV, {}, {}, false); Fruit->SetMaterial(0, FruitSkin); }
+}
+
+void ADWWorld::DrawBlots()
+{
+	TArray<FVector> P, N; TArray<int32> T; TArray<FVector2D> UV; TArray<FLinearColor> Col;
+	const FVector Lift = -FVector(DWDisc::Turned(Map.Forward)) * 3;         // a hair towards the eye, so the ground never hides it
+	auto Blot = [&](FVector At, float R, float A)
+	{
+		const int32 I = P.Num(); At.Z = 0; At += Lift;
+		P.Append({ At + FVector(-R, -R, 0), At + FVector(R, -R, 0), At + FVector(R, R, 0), At + FVector(-R, R, 0) }); UV.Append({ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } });
+		for (int32 K = 0; K < 4; ++K) { N.Add(FVector::UpVector); Col.Add(FLinearColor(0, 0, .004f, A)); }
+		T.Append({ I, I + 1, I + 2, I, I + 2, I + 3 });
+	};
+	auto Size = [](const DWDisc::FModel* M) { return M ? FMath::Clamp(M->Radius * .95f, 46.f, 260.f) : 60.f; };
+	for (const auto& V : Views) if (V.Value) Blot(V.Value->GetActorLocation(), Size(V.Value->Figure->Model()), .55f);
+	Blot(Ground(Sim.Player), 70, .55f);
+	for (size_t I = 0; I < Sim.Plants.size(); ++I) if (Sim.Plants[I].Amount > .25f) Blot(Ground(Sim.Plants[I].Pos), 46 * FMath::Lerp(.45f, 1.f, Sim.Plants[I].Amount), .6f);
+	Blots->ClearAllMeshSections(); Blots->CreateMeshSection_LinearColor(0, P, T, N, UV, Col, {}, false); Blots->SetMaterial(0, BlotBase);
 }
 
 void ADWWorld::Tick(float Dt)
@@ -333,6 +359,7 @@ void ADWWorld::Tick(float Dt)
 		if (!V) V = GetWorld()->SpawnActor<ADWCreature>();
 		V->Sync(C, *this, Dt);
 	}
+	for (auto& V : Views) if (V.Value) V.Value->SetActorHiddenInGame(OnlyShow != -1 && OnlyShow != V.Key);
 	for (auto It = Views.CreateIterator(); It; ++It) if (!Sim.Find(It.Key())) { It.Value()->Destroy(); It.RemoveCurrent(); }
 	for (ADWCreature* G : Ghosts) { if (G->Dying < 0) G->Dying = FMath::Min(0.f, G->Dying + Dt); else G->Fade(Dt, Shade); }
 	for (int32 I = Ghosts.Num() - 1; I >= 0; --I) if (Ghosts[I]->Dying > 2.3f) { Ghosts[I]->Destroy(); Ghosts.RemoveAt(I); }
@@ -347,7 +374,7 @@ void ADWWorld::Tick(float Dt)
 		for (int32 K = 0; K < 3; ++K) { const float L = FMath::FRandRange(.15f, .4f); Sparks.Add({ S.At + FMath::VRand() * 9, FMath::VRand() * 50, FMath::FRandRange(14.f, 30.f), L, L, K ? C : FLinearColor(1, 1, .85f), false, -.4f }); }
 		if (FVector::Dist(S.At, To) < 25) { const TFunction<void()> Do = S.Land; Shots.RemoveAt(I--); Do(); }
 	}
-	DrawSparks(Dt); DrawFruit();
+	DrawFruit(); DrawBlots(); DrawSparks(Dt);
 
 	for (int32 I = 0; I < PieceInfo.Num(); ++I)
 	{
@@ -373,8 +400,11 @@ void ADWWorld::Tick(float Dt)
 		if (Mix >= 1) SetHour(Hour, true);
 	}
 
+	SinceArrival += Dt;
+	for (FDWPop& O : Pops) { O.Age += Dt; O.At.Z += Dt * 55; }
+	Pops.RemoveAll([](const FDWPop& O) { return O.Age > 1.4f; });
 	for (FDWMessage& M : Messages) M.Age += Dt;
-	Messages.RemoveAll([](const FDWMessage& M) { return M.Age > 5; });
+	Messages.RemoveAll([](const FDWMessage& M) { return M.Age > 4; });
 	for (FDWNumber& N : Numbers) { N.Age += Dt; N.At.Z += Dt * 70; }
 	Numbers.RemoveAll([](const FDWNumber& N) { return N.Age > 1.1f; });
 }

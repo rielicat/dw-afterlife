@@ -26,6 +26,47 @@ UTexture2D* Texture(const FString& File)
 	return T;
 }
 
+static bool Pixels(const FString& File, FImage& Out, ERawImageFormat::Type Format, EGammaSpace Gamma)
+{
+	FImage I; if (!FImageUtils::LoadImage(*(Folder() / File), I)) return false;
+	I.CopyTo(Out, Format, Gamma); return true;
+}
+
+UTexture2D* Dressed(const TArray<FLinearColor>& Colours)
+{
+	static FImage Skin, Parts; static float Usual[PartCount + 1] = {}; static bool bRead = false;
+	if (!bRead)
+	{
+		bRead = true;
+		if (!Pixels(TEXT("models/000.png"), Skin, ERawImageFormat::BGRA8, EGammaSpace::sRGB) || !Pixels(TEXT("models/tamer.png"), Parts, ERawImageFormat::G8, EGammaSpace::sRGB) || Skin.SizeX != Parts.SizeX || Skin.SizeY != Parts.SizeY) Skin = FImage();
+		double Sum[PartCount + 1] = {}; int32 Count[PartCount + 1] = {};
+		if (Skin.SizeX) { const FColor* C = (const FColor*)Skin.RawData.GetData(); for (int64 I = 0; I < Parts.RawData.Num(); ++I) if (const int32 P = FMath::Min<int32>(Parts.RawData[I] / 30, PartCount)) { Sum[P] += C[I].R * .3 + C[I].G * .59 + C[I].B * .11; ++Count[P]; } }
+		for (int32 P = 1; P <= PartCount; ++P) Usual[P] = Count[P] ? Sum[P] / Count[P] : 128;
+	}
+	if (!Skin.SizeX) return nullptr;
+	UTexture2D* T = UTexture2D::CreateTransient(Skin.SizeX, Skin.SizeY, PF_B8G8R8A8); if (!T) return nullptr;
+	FColor To[PartCount + 1]; for (int32 P = 1; P <= PartCount; ++P) To[P] = Colours.IsValidIndex(P - 1) ? Colours[P - 1].ToFColorSRGB() : FColor(0, 0, 0, 0);
+	const FColor* From = (const FColor*)Skin.RawData.GetData(); FColor* Out = (FColor*)T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	for (int64 I = 0; I < Parts.RawData.Num(); ++I)
+	{
+		const int32 P = FMath::Min<int32>(Parts.RawData[I] / 30, PartCount); Out[I] = From[I];
+		if (!P || !To[P].A) continue;
+		const float L = (From[I].R * .3f + From[I].G * .59f + From[I].B * .11f) / Usual[P];      // folds and shading stay
+		auto Mix = [L](uint8 V) { return uint8(FMath::Clamp(L <= 1 ? V * L : V + (255 - V) * (L - 1) * .6f, 0.f, 255.f)); };
+		Out[I] = FColor(Mix(To[P].R), Mix(To[P].G), Mix(To[P].B), From[I].A);
+	}
+	T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->SRGB = true; T->AddressX = T->AddressY = TA_Clamp; T->Filter = TF_Bilinear; T->UpdateResource();
+	return T;
+}
+
+FLinearColor FMap::Nearby(FVector2f P) const
+{
+	if (!AroundW) return FLinearColor(.2f, .2f, .2f);
+	const float X = FMath::Clamp(P.X / W * AroundW - .5f, 0.f, AroundW - 1.f), Y = FMath::Clamp(P.Y / H * AroundH - .5f, 0.f, AroundH - 1.f);
+	const int32 A = X, B = Y, C = FMath::Min(A + 1, AroundW - 1), D = FMath::Min(B + 1, AroundH - 1);
+	return FMath::Lerp(FMath::Lerp(Around[B * AroundW + A], Around[B * AroundW + C], X - A), FMath::Lerp(Around[D * AroundW + A], Around[D * AroundW + C], X - A), Y - B);
+}
+
 FJoint FModel::Joint(const FAnim& A, int32 Frame, int32 Bone) const
 {
 	const int16* D = &A.Data[(FMath::Clamp(Frame, 0, A.Frames - 1) * Bones + Bone) * 10];
@@ -128,6 +169,11 @@ bool LoadMap(int32 Id, FMap& M)
 	M.Forward = (M.Target - M.Eye).GetSafeNormal();
 	M.Right = FVector3f(M.Forward.Z, 0, -M.Forward.X).GetSafeNormal();          // down x forward
 	M.Down = M.Forward ^ M.Right;
+	FImage Tiny; if (Pixels(FString::Printf(TEXT("maps/%03d_a.png"), Id), Tiny, ERawImageFormat::BGRA8, EGammaSpace::sRGB))
+	{
+		M.AroundW = Tiny.SizeX; M.AroundH = Tiny.SizeY; const FColor* C = (const FColor*)Tiny.RawData.GetData();
+		for (int32 I = 0; I < Tiny.SizeX * Tiny.SizeY; ++I) M.Around.Add(FLinearColor(C[I]));
+	}
 	return R.bOk;
 }
 

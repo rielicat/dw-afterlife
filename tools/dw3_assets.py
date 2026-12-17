@@ -13,16 +13,16 @@ difference does not show, so the same code can stand 3D characters in it as in W
 import math, re, struct, sys
 from pathlib import Path
 import numpy as np
-from dw1_assets import ROOT, OUT, bleed, enlarge, enlarge_alpha, layered
+from dw1_assets import ROOT, OUT, ambience, bleed, enlarge, enlarge_alpha, layered
 
 DISC = ROOT / "work/dw3/disc/AAA"
 FIRST = 3000                              # stage 200 becomes map 3200
 HD = 2
-PIXELS, UNITS, CELL = 28, 150, .5         # painted pixels and World 1 units in a metre, metres in a square
+PIXELS, UNITS, CELL = 17, 150, .8         # painted pixels and World 1 units in a metre, metres in a square
 FAR = 400 * UNITS                         # how far away the camera stands
 LENS = FAR * PIXELS / UNITS
 OVERLAY, STAGE = 0x800A4CA4, 0x800990B4   # where a stage's program is loaded, and the record it fills in
-PARK, TRAINING = 330, 112                 # Central Park's training building leads to World 1's training ground
+PARK = 330
 OPEN, BLOCKED, EXIT = 0, 128, 64
 
 
@@ -342,7 +342,8 @@ def save(job):
         else: moving.append((kind, e, run))
     whole = base.copy(); put(whole, st.layers[1]); front = st.layers[1][..., 3]
     hidden = (front > 0) & (st.layers[0][..., 3] == 0) & (st.layers[2][..., 3] == 0); base[hidden] = whole[hidden]      # no dark seam where the front layer ends
-    big = enlarge(base, HD, 45); big.save(OUT / f"maps/{FIRST + idx}_0.jpg", quality=93)
+    Image.fromarray(base).save(OUT / f"maps/{FIRST + idx}_src.png"); Image.fromarray(whole).save(OUT / f"maps/{FIRST + idx}_fsrc.png") if front.any() else None
+    big = enlarge(base, HD, 45); big.save(OUT / f"maps/{FIRST + idx}_0.jpg", quality=93); ambience(base, FIRST + idx)
     if front.any(): Image.fromarray(layered(np.asarray(enlarge(whole, HD, 45)), enlarge_alpha(front, HD), np.zeros((st.h * HD, st.w * HD), np.uint8), 0)).save(OUT / f"maps/{FIRST + idx}_f.png", compress_level=3)
     pieces, sprites = [], []
     for kind, e, run in moving:
@@ -402,7 +403,6 @@ def main():
             to = ids.get(w["to"]) if w["kind"] in (1, 9, 10, 13, 14) else i if w["kind"] in (2, 3) else None
             if to not in S or w["x"] >= S[to].w or w["y"] >= S[to].h or len(here[i]) > 31: continue
             links[i].append((len(here[i]), zone, None)); here[i].append((FIRST + to, arrive(to, (w["x"], w["y"]))))
-    if PARK in S: links[PARK].append((len(here[PARK]), 0, (930, 378, 24, 12))); here[PARK].append((TRAINING, 0))
     park = first.index(PARK)
     order = lambda i: (lambda k: k - park if k >= park and k < 0x70 else -1)(first.index(i) if i in first else first.index(i - 1))
     added, sealed = connect(S, links, arrivals, here, PARK, STATIONS + list(zip(first[park:], first[park + 1:first.index(760) + 1])))

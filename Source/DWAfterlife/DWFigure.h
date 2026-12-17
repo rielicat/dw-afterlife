@@ -14,6 +14,7 @@ public:
 	virtual void TickComponent(float Dt, ELevelTick Type, FActorComponentTickFunction* Function) override;
 
 	void Show(int32 ModelId);
+	void Dress(UTexture2D* Over);                                          // another picture for the same body
 	void Wear(int32 HandGear);                                             // -1 for nothing
 	void Loop(int32 Anim, float Rate = 1);                                 // ignored while an action plays
 	void Act(int32 Anim, float Rate = 1, bool bHold = false);              // bHold: stay on the last frame
@@ -33,6 +34,7 @@ private:
 	TArray<DWDisc::FJoint> Now, Before;
 	TArray<FPart> Parts;
 	TArray<FVector> Points, Normals;
+	UPROPERTY() TObjectPtr<UTexture2D> Dressing;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Base;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Skin;
 	void Start(int32 Id, float InRate);

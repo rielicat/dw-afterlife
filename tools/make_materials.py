@@ -87,6 +87,14 @@ fall = op(m, "Saturate", op(m, "Subtract", constant(m, 1), op(m, "Multiply", op(
 out(op(m, "Multiply", v, op(m, "Multiply", op(m, "Multiply", fall, fall), (v, "A"))), P.MP_EMISSIVE_COLOR)
 save(m)
 
+# Soft dark patches under everything that stands on the ground.
+m = start("M_Blot", unlit=True, blend=unreal.BlendMode.BLEND_TRANSLUCENT)
+v = node(m, "VertexColor")
+off = op(m, "Subtract", node(m, "TextureCoordinate"), node(m, "Constant2Vector", r=.5, g=.5))
+fall = op(m, "Saturate", op(m, "Subtract", constant(m, 1), op(m, "Multiply", op(m, "DotProduct", off, off), constant(m, 4))))
+out(v, P.MP_EMISSIVE_COLOR); out(op(m, "Multiply", fall, (v, "A")), P.MP_OPACITY)
+save(m)
+
 # An empty level: the game builds everything in it.
 unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).new_level("/Game/Field")
 unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()

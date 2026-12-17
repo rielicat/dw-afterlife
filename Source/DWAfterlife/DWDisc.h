@@ -56,6 +56,8 @@ namespace DWDisc
 		FVector Middle(int32 Square) const { return FVector(Square % Side - Side / 2 + .5f, Square / Side - Side / 2 + .5f, 0) * Cell * 100; }
 		int32 Exit(int32 Mark) const { return Mark >= FirstExit && Mark < FirstExit + Exits ? Mark - FirstExit : -1; }
 		FVector3f Ray(float PX, float PY) const { return Right * ((PX - W / 2) / Lens) + Down * ((PY - H / 2) / Lens) + Forward; }
+		int32 AroundW = 0, AroundH = 0; TArray<FLinearColor> Around;      // the picture, tiny and blurred: the light at each spot
+		FLinearColor Nearby(FVector2f Pixel) const;
 		FVector2f Project(const FVector3f& P, float* Depth = nullptr) const;
 	};
 
@@ -64,6 +66,9 @@ namespace DWDisc
 	const FModel* Model(int32 Id);         // kept for the whole session
 	bool LoadMap(int32 Id, FMap& Out);
 	UTexture2D* Texture(const FString& File);
+
+	enum EPart { Cap, Jacket, Backpack, Trousers, Shoes, Hair, SkinTone, PartCount };
+	UTexture2D* Dressed(const TArray<FLinearColor>& Colours);      // the tamer's picture in these colours; alpha 0 keeps a part as painted
 
 	/** Makes sure the rules know this species, with the names and techniques found on the disc. */
 	int32 FormFor(int32 ModelId);

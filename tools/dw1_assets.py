@@ -429,6 +429,8 @@ def save_map(exe, idx):
     for hour in range(hours):
         m = first if hour == 0 else Map(exe, idx, hour)
         enlarge(m.image).save(OUT / f"maps/{idx:03}_{hour}.jpg", quality=93)
+        if not hour: ambience(m.image, idx)
+        Image.fromarray(m.image.astype(np.uint8)).save(OUT / f"maps/{idx:03}_{hour}src.png")
         tints.append(m.image.reshape(-1, 3).mean(0) / np.maximum(first.image.reshape(-1, 3).mean(0), 1))
         sprites = []
         for p in m.pieces:
@@ -483,6 +485,55 @@ def save_items(exe):
     Image.fromarray(sheet).save(OUT / "items.png")
 
 
+def ambience(rgb, number):
+    """A tiny blurred copy of the picture: how light and which colour each spot is, so characters can match it."""
+    from PIL import Image
+    im = Image.fromarray(np.asarray(rgb)[..., :3].astype(np.uint8)); im.resize((max(1, im.width // 16), max(1, im.height // 16)), Image.BOX).resize((max(1, im.width // 32), max(1, im.height // 32)), Image.BOX).save(OUT / f"maps/{number:03}_a.png")
+
+
+ITEMS = 2000                                # item pictures as small solid objects: model 2000 + item number
+
+
+def save_objects(ids):
+    """Puffs item pictures up into rounded solids, so that they lie on the ground, take light and drop shadows."""
+    from PIL import Image
+    sheet = np.asarray(Image.open(OUT / "items.png").convert("RGBA")); n = 24
+    for i in ids:
+        pic = sheet[i // 16 * 64:i // 16 * 64 + 64, i % 16 * 64:i % 16 * 64 + 64]; solid = pic[..., 3] > 110
+        far = np.zeros(solid.shape); left = np.pad(solid, 1)               # how deep inside the outline each pixel lies
+        while left.any():
+            far += left[1:-1, 1:-1]; q = left.copy(); q[1:] &= left[:-1]; q[:-1] &= left[1:]; q[:, 1:] &= left[:, :-1]; q[:, :-1] &= left[:, 1:]; left = q
+        rows, cols = np.nonzero(solid); c = np.linspace(0, 63, n + 1); Y, X = np.meshgrid(c, c, indexing="ij"); near = lambda m: m[np.round(Y).astype(int), np.round(X).astype(int)]
+        for _ in range(3): far = sum(np.pad(far, 1, "edge")[1 + y:65 + y, 1 + x:65 + x] for y in (-1, 0, 1) for x in (-1, 0, 1)) / 9
+        deep = np.sqrt(np.clip(near(far) / max(1, far.max()), 0, 1)) * 15; on = near(solid); k = 78 / max(np.ptp(rows), np.ptp(cols), 1); mx, low = (cols.min() + cols.max()) / 2, rows.max()
+        lean = math.radians(38); out = []
+        def corner(r, q, side):
+            g = lambda a, b: deep[np.clip(a, 0, n), np.clip(b, 0, n)]; z = side * deep[r, q] * k; N = np.array([-(g(r, q + 1) - g(r, q - 1)) * n / 126, -(g(r + 1, q) - g(r - 1, q)) * n / 126, 1.]) * (1, 1, side); N /= np.linalg.norm(N)
+            x, y = (X[r, q] - mx) * k, (Y[r, q] - low) * k; turn = lambda p: (p[0], p[1] * math.cos(lean) - p[2] * math.sin(lean), p[1] * math.sin(lean) * -1 - p[2] * math.cos(lean))
+            x, y, z = turn((x, y, z)); return (x, y - 5, z, *turn(N), (X[r, q] + .5) / 64, (Y[r, q] + .5) / 64, 1, 1, 1)
+        for r in range(n):
+            for q in range(n):
+                quad = [(r, q), (r, q + 1), (r + 1, q + 1), (r + 1, q)]
+                if sum(on[p] for p in quad) < 2: continue
+                for side in (1, -1): P = [corner(*p, side) for p in quad]; out += [P[0], P[1], P[2], P[0], P[2], P[3]]
+        Image.fromarray(pic).save(OUT / f"models/{ITEMS + i}.png"); still = np.array([[0, 0, 0, 0, 0, 0, 16384, 4096, 4096, 4096]], "<i2")
+        (OUT / f"models/{ITEMS + i}.bin").write_bytes(b"".join([struct.pack("<4s32s6i", b"DWM1", b"item", 3, 0, 40, 60, 1, 1), struct.pack("<2i", 0, 0), struct.pack("<2i", -1, len(out) // 3), np.array(out, "<f4").tobytes(), struct.pack("<2i", 0, 1), still.tobytes()]))
+
+
+def save_tamer():
+    """Marks which parts of the tamer's picture are clothes, hair and skin, so players can recolour them."""
+    from PIL import Image
+    a = np.asarray(Image.open(OUT / "models/000.png").convert("RGB")).astype(float); part = np.zeros(a.shape[:2], np.uint8); h = a.shape[0] // 8
+    hi, lo = a.max(2), a.min(2); sat = (hi - lo) / np.maximum(hi, 1); red, green, blue = a[..., 0], a[..., 1], a[..., 2]
+    def mark(slots, where, n):
+        for k in slots: part[k * h:k * h + h][where[k * h:k * h + h]] = n
+    tan = (red > 130) & (red >= green) & (green > blue) & (sat < .62); gold = (red > 90) & (green > red * .5) & (green > blue * 1.45) & (sat > .5); rusty = (red > 70) & (green < red * .68) & (sat > .35)
+    mark([1], (sat < .25) & (hi < 190), 1); mark([2, 4], gold, 2); mark([2, 3], rusty, 3); mark([5], hi < 150, 4); mark([7], rusty & (hi > 90), 5)
+    mark([0, 6], tan, 7); dark = (hi < 150) & (sat < .8); w = a.shape[1]; hair = np.zeros_like(dark)
+    hair[6 * h:6 * h + int(h * .3), int(w * .105):int(w * .22)] = True; hair[6 * h:6 * h + int(h * .07), :int(w * .22)] = True; hair[6 * h + int(h * .4):7 * h, int(w * .6):] = True
+    mark([6], dark & hair & (hi > 18), 6); Image.fromarray(part * 30).save(OUT / "models/tamer.png")
+
+
 def _work(job):
     kind, idx = job; exe = Exe()
     try:
@@ -499,6 +550,7 @@ def main():
     if len(sys.argv) > 1: jobs = [(a.split(":")[0], int(a.split(":")[1])) for a in sys.argv[1:]]
     with mp.Pool(max(1, mp.cpu_count() - 2)) as pool:
         done = [r for r in pool.imap_unordered(_work, jobs) if r]
+        pool.map(save_objects, [[i] for i in range(128)]); save_tamer()
     print(f"{len(done)} of {len(jobs)} converted into {OUT.relative_to(ROOT)}")
 
 

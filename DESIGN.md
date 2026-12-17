@@ -24,7 +24,8 @@ it work; every number is a starting value for playtesting.
 - World 3 was painted at noon; dusk and night are our own light on top of it. **[Proposed]**
 - Until story events and field moves exist, the map adds crossings and station links wherever a place would
   otherwise be sealed. **[Proposed]**
-- The training building in Central Park leads to World 1's training ground. **[Proposed]**
+- Training happens at the door of Central Park's training building: choose a drill, then play the timing
+  minigame. **[You]** (no World 1 gym)
 - Cameras stay where the original artists put them. Characters are lit and cast real shadows. **[Proposed]**
 
 ## Party
@@ -245,8 +246,10 @@ up into wireframe and loose pixels at its edges. Menus use the same grid.
 - **Battle:** four slanted orders on the face buttons, and a reply showing whether the order was understood.
 - **Card duel:** a tilted digital table. Before confirming an attack, the exact result is shown.
 - **Skills:** a circuit spreading from the tamer; learned paths light up.
-- **World first:** while exploring, only the clock and partner show. Needs appear first in the Digimon's
-  behaviour; numbers are one button away.
+- **World first:** as in World 1, the field stays clear. Needs pop up in bubbles over the Digimon; the clock,
+  health and ways out slide in only when they matter or while C is held, with an option to always show or hide
+  them. The menu grows out of the tamer, as World 1's does. **[You]**
+- **Your tamer:** recolour cap, jacket, backpack, trousers, shoes, hair and skin, and pick a height. **[You]**
 - **Types:** colour *and* shape: Vaccine green shield, Data blue square, Virus red spike.
 - **No filler:** no meaningless scrolling code or fake readouts. Everything on screen is useful.
 - **Readability:** large text, adjustable size, strong contrast, remappable controls.

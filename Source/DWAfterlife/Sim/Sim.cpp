@@ -495,7 +495,7 @@ void World::Act(Creature& C, float Dt)
 	case Doing::Follow:
 	{
 		const float Far = Distance(C.Pos, Player), Gap = C.Who == Owner::Partner ? 1.1f : 1.9f;
-		if (!MoveTo(C, Player, Dt, Gap + C.F().Radius * .6f, Far > 5 ? 1.9f : Far > 2.8f ? 1.2f : .8f)) C.Did.Forage += Dt * .004f;
+		if (!MoveTo(C, Player, Dt, Gap + C.F().Radius * .6f, Far > 5 ? 2.5f : Far > 2.8f ? 1.5f : .8f)) C.Did.Forage += Dt * .004f;
 		break;
 	}
 	default: break;

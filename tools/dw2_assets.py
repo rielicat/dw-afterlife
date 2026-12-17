@@ -7,7 +7,7 @@
 Output joins the other models in work/cache, which git ignores. It is copyrighted material: never commit or share it.
 World 2 only shows its Digimon in battle, so they have no way to walk: their steps are worked out here.
 """
-import struct, sys
+import math, struct, sys
 from pathlib import Path
 import numpy as np
 from dw1_assets import ROOT, OUT, bleed, enlarge, enlarge_alpha, quaternion
@@ -65,9 +65,9 @@ class Model:
         depth = struct.unpack_from(f"<{n}i", b, 12 + 12 * n); last = {}; self.parent = []
         for i, d in enumerate(depth): self.parent.append(last[d - 1] if d else -1); last[d] = i
         self.bones, self.mesh = n, []
-        turned = lambda a: np.frombuffer(b, "<i2", 3 * struct.unpack_from("<I", b, a)[0], a + 4).reshape(-1, 3)[:, [1, 2, 0]].astype(float)   # bones point along x
+        points = lambda a: np.frombuffer(b, "<i2", 3 * struct.unpack_from("<I", b, a)[0], a + 6).reshape(-1, 3).astype(float)                  # the count takes three words
         for i in range(n):
-            V, N, p, T = turned(o[i]), turned(o[n + i]), o[2 * n + i], []
+            V, N, p, T = points(o[i]), points(o[n + i]), o[2 * n + i], []
             for corners, size in ((4, 20), (4, 20), (3, 16), (3, 16)):
                 count = struct.unpack_from("<I", b, p)[0]; p += 4
                 for k in range(count):
@@ -113,42 +113,75 @@ class Model:
         return [V @ w[:3, :3].T + w[:3, 3] if len(V) else np.zeros((0, 3)) for (V, _, _), w in zip(self.mesh, self.world(pose))]
 
 
+def turning(q):
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def blend(A, at):
+    """Poses between the stored ones, at these moments."""
+    out = np.empty((len(at), *A.shape[1:])); Q = np.array([[quaternion(m[:3, :3]) for m in f] for f in A])
+    for i, t in enumerate(at):
+        k = min(int(t), len(A) - 1); n = min(k + 1, len(A) - 1); w = t - k; out[i] = A[k] * (1 - w) + A[n] * w
+        for j in range(A.shape[1]):
+            p, q = Q[k, j], Q[n, j]; r = p * (1 - w) + q * (w if p @ q >= 0 else -w); out[i, j, :3, :3] = turning(r / np.linalg.norm(r))
+    return out
+
+
+def speed(A, rate):
+    """Plays faster without skipping unevenly: `rate` stored frames for each of ours."""
+    return blend(A, np.arange(0, len(A) - .999, rate))
+
+
 def steps(m, pose, frames, swing):
-    """One stride made from the standing pose: whatever reaches the ground swings as legs, whatever hangs at the sides as arms."""
-    pts, W = m.points(pose), m.world(pose); every = np.concatenate(pts); top, foot = every[:, 1].min(), every[:, 1].max(); tall = foot - top
-    kids = [[c for c, p in enumerate(m.parent) if p == b] for b in range(m.bones)]
-    limbs = []
+    """One stride made from the standing pose: whatever reaches the ground swings as legs, whatever hangs at the sides as
+    arms, and the body rises, leans and turns with them. Returns the poses and how far the stride carries."""
+    pts, W = m.points(pose), m.world(pose); every = np.concatenate(pts); foot = every[:, 1].max(); tall = foot - every[:, 1].min()
+    kids = [[c for c, p in enumerate(m.parent) if p == b] for b in range(m.bones)]; limbs = []
     for b in range(m.bones):
         if kids[b] or not len(pts[b]): continue
-        leg = pts[b][:, 1].max() > foot - tall * .1; chain = [b]
+        leg = pts[b][:, 1].max() > foot - tall * .12; chain = [b]
         while m.parent[chain[-1]] >= 0 and len(kids[m.parent[chain[-1]]]) == 1: chain.append(m.parent[chain[-1]])
         mid = pts[b].mean(0)
         if abs(mid[0]) > tall * .04 and (leg or foot - mid[1] < tall * .75) and len(chain) > 1: limbs.append((chain, leg, mid))
     legs = [l for l in limbs if l[1]]; middle = np.mean([l[2][2] for l in legs]) if legs else 0; four = len(legs) > 3
-    out = []
+    long = np.mean([foot - W[l[0][-1]][1, 3] for l in legs]) if legs else tall * .3; stride = 4 * long * math.sin(swing) * .8; out = []
+    spin = lambda axis, a: rotated(axis, a)
     for f in range(frames):
-        t = 2 * np.pi * f / frames; new = pose.copy(); bob = abs(np.sin(t)) * tall * (.025 if legs else .05)
+        t = 2 * np.pi * f / frames; new = pose.copy(); rise = (.5 - .5 * math.cos(2 * t)) * tall * (.02 + .03 * swing if legs else .05)
+        sway, lean = .05 * math.sin(t), (.06 if legs else .03) * swing / .5
+        body = spin(1, sway) @ spin(0, lean if not four else .03 * math.sin(2 * t))
+        turned = lambda b, R: ((W[m.parent[b]][:3, :3] if m.parent[b] >= 0 else np.eye(3)), R)
         for b, p in enumerate(m.parent):
-            if p < 0:
-                new[b, 1, 3] -= bob
-                if not legs: a = .12 * np.sin(t); new[b, :3] = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]) @ new[b, :3]
+            if p < 0 and not any(b in c for c, leg, _ in limbs if leg):      # legs may hang on their own: only the trunk sways
+                new[b, :3, :3] = body @ new[b, :3, :3]
+            if p < 0: new[b, 1, 3] -= rise
+        def turn(b, a):
+            P = turned(b, None)[0]; new[b, :3, :3] = P.T @ spin(0, a) @ P @ new[b, :3, :3]
         for chain, leg, mid in limbs:
             beat = t + (np.pi if mid[0] > 0 else 0) + (np.pi if leg and four and mid[2] > middle else 0) + (0 if leg else np.pi)
-            def turn(b, a):
-                P = W[m.parent[b]] if m.parent[b] >= 0 else np.eye(4); L = P[:3, :3].T
-                R = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]]); new[b, :3, :3] = L @ R @ P[:3, :3] @ new[b, :3, :3]
-            turn(chain[-1], swing * np.sin(beat) * (1 if leg else .6))
-            if leg: turn(chain[-2], -swing * 1.1 * max(0, np.cos(beat)))
+            if leg:
+                turn(chain[-1], swing * math.sin(beat)); lift = max(0, math.cos(beat)) ** 1.5
+                turn(chain[-2], -swing * 1.3 * lift)
+                if len(chain) > 2: turn(chain[-3], swing * (.5 * lift - .35 * min(0, math.sin(beat))))
+            else:
+                turn(chain[-1], swing * .55 * math.sin(beat)); turn(chain[-2], swing * .3 * (math.sin(beat - .5) - .6))
         out.append(new)
-    return np.array(out)
+    return np.array(out), stride
+
+
+def rotated(axis, a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[[1, 0, 0], [0, c, -s], [0, s, c]], [[c, 0, s], [0, 1, 0], [-s, 0, c]]][axis])
 
 
 def extra(m):
-    """World 2's animations under the numbers World 1 uses, at 20 frames a second."""
-    A = {}
-    for k, v in m.anims.items(): A[k] = v[np.arange(0, len(v), 1.5 if k in "ABJ" else 2).astype(int)]
-    stand = A["A"][0]; out = {IDLE: A["A"]}
-    out[WALK] = out[WEARY_WALK] = out[FIGHT_WALK] = steps(m, stand, 16, .45); out[RUN] = out[FIGHT_RUN] = steps(m, stand, 10, .75)
+    """World 2's animations under the numbers World 1 uses, at 20 frames a second, and the length of each stride."""
+    A = {k: speed(v, 1.5 if k in "ABJ" else 1.7) for k, v in m.anims.items()}
+    stand = m.anims["A"][0]; out, carry = {IDLE: A["A"]}, {}
+    walk, far = steps(m, stand, 20, .42); trot, wide = steps(m, stand, 13, .7)
+    for k in (WALK, WEARY_WALK, FIGHT_WALK): out[k], carry[k] = walk, far
+    for k in (RUN, FIGHT_RUN): out[k], carry[k] = trot, wide
     if "B" in A: out[HURT] = out[HURT_HARD] = A["B"]
     if "J" in A: out[GET_UP] = A["J"]; out[FALL] = out[SLEEP] = A["J"][::-1]
     tall = np.ptp(np.concatenate(m.points(stand))[:, 1]); hop = []
@@ -157,12 +190,12 @@ def extra(m):
     out[HAPPY] = np.array(hop)
     for i, k in enumerate("FGHI"):
         if k in A: out[ATTACK + i] = A[k]
-    return out
+    return out, carry
 
 
 def save(data, idx, scale, grows):
     from PIL import Image
-    m = Model(data.files[idx]); level, kind, moves = data.species[idx]; anims = extra(m)
+    m = Model(data.files[idx]); level, kind, moves = data.species[idx]; anims, carry = extra(m)
     every = np.concatenate(m.points(anims[IDLE][0])); foot = every[:, 1].max(); size = np.ptp(every, 0) * scale
     Image.fromarray(np.concatenate([np.dstack([np.asarray(enlarge(bleed(t))), enlarge_alpha(t[..., 3])]) for t in m.sheets])).save(OUT / f"models/{FIRST + idx}.png", compress_level=3)
     kind = {0: 1, 1: 2}.get(kind, 3)                       # World 1 counts data, vaccine, virus
@@ -171,16 +204,18 @@ def save(data, idx, scale, grows):
     for i, k in enumerate(strikes[:2] if len(strikes) > 1 else strikes):     # a plain blow, then its own technique
         n = names[0] if i or len(strikes) == 1 else names[1] if len(names) > 1 else "Strike"
         rows.append((k, 100 + 100 * i, 20 * i, 1 if not i or close(n) else 2, element(n), n))
-    out = [struct.pack("<4s32s6i", b"DWM1", data.names[idx].encode()[:31], kind, level + 3, int(np.clip((size[0] + size[2]) * .17, 40, 260)), int(size[1]), m.bones, len(anims)),
+    out = [struct.pack("<4s32s6i", b"DWM1", data.names[idx].encode()[:31], kind, level + 3, int(np.clip((size[0] + size[2]) * .17, 40, 260)), int(size[1]), m.bones + 1, len(anims)),
            struct.pack("<2i", len(rows), len(grows)), struct.pack(f"<{len(grows)}i", *(FIRST + g if g in data.added else g for g in grows))]
     for a, power, cost, reach, e, n in rows: out.append(struct.pack("<5i32s", a, power, cost, reach, e, n.encode()[:31]))
     h, w = m.high * len(m.sheets), m.sheets[0].shape[1]
+    out.append(struct.pack("<2i", -1, 0))                  # one root carries every part, since many bodies and legs hang loose
     for (V, N, T), p in zip(m.mesh, m.parent):
-        out.append(struct.pack("<2i", p, len(T)))
+        out.append(struct.pack("<2i", p + 1, len(T)))
         out.append(np.array([(*V[v] * scale, *N[n % max(1, len(N))], (s + .5) / w, (t + .5 + m.slot[pal] * m.high) / h, 1, 1, 1) for f in T for v, n, s, t, pal in f], "<f4").tobytes())
     for k, A in anims.items():
         out.append(struct.pack("<2i", k, len(A))); R = []
-        for f in A:
+        for i, f in enumerate(A):
+            R.append((0, 0, round(i * carry.get(k, 0) * scale / len(A)), 0, 0, 0, 16384, 4096, 4096, 4096))   # the length of the stride sets its pace
             for b in range(m.bones):
                 at = f[b, :3, 3].copy()
                 if m.parent[b] < 0: at[1] -= foot

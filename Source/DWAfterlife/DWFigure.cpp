@@ -25,6 +25,7 @@ void UDWFigure::Show(int32 Id)
 	if (M) Start(0, 1);
 	Blend = 1;
 }
+void UDWFigure::Dress(UTexture2D* T) { Dressing = T; if (Skin && M) if (UTexture2D* Use = T ? T : M->Tex) Skin->SetTextureParameterValue(TEXT("Tex"), Use); }
 void UDWFigure::Wear(int32 G) { if (G != Gear) { Gear = G; Build(); } }
 void UDWFigure::Loop(int32 Id, float InRate)
 {
@@ -98,7 +99,7 @@ void UDWFigure::Build()
 		}
 	Points.Init(FVector::ZeroVector, UV.Num()); Normals.Init(FVector::UpVector, UV.Num());
 	if (!Skin) Skin = UMaterialInstanceDynamic::Create(Base, this);
-	if (M->Tex) Skin->SetTextureParameterValue(TEXT("Tex"), M->Tex);
+	if (UTexture2D* Use = Dressing ? Dressing.Get() : M->Tex) Skin->SetTextureParameterValue(TEXT("Tex"), Use);
 	if (Anim < 0) Anim = 0;
 	Pose();
 	CreateMeshSection_LinearColor(0, Points, Index, Normals, UV, Col, None, false, false);

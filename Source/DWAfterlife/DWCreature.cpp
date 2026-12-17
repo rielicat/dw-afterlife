@@ -52,7 +52,7 @@ void ADWCreature::Sync(const Creature& C, const ADWWorld& World, float Dt)
 	bPlaced = true;
 
 	White = FMath::Max(0.f, White - Dt * 2.4f);
-	Figure->Tint = World.Light(); Figure->Flash = FLinearColor(.75f, .9f, 1) * White;
+	Figure->Tint = World.LightAt(Now); Figure->Flash = FLinearColor(.75f, .9f, 1) * White;
 
 	const bool bDown = C.Now == Doing::Downed, bSleeps = C.Now == Doing::Rest;
 	if (bDown || bSleeps) { if (!bLying && !Figure->Acting()) { bLying = true; Figure->Act(bDown ? Fall : Sleep, 1, true); } return; }
