@@ -11,17 +11,21 @@ Read the [design](DESIGN.md), or open `docs/ui-mockup.html` in a browser to see 
 
 ## Original discs
 
-This repository contains no code, art, audio, text or data from any original game. The game reads scenery,
-models, animation and pictures from **your own discs**, and converts them only on your computer, into `work/`,
+This repository contains no code, art, audio, text or data from any original game. The game reads World 3's map,
+World 1 and 2's creatures, and World 1's training ground from **your own discs**, and converts them only on your computer, into `work/`,
 which git ignores. Never commit or share anything from `work/`.
 
 ## Play the test build
 
 You need Windows, Unreal Engine 5.3, Visual Studio 2022 build tools, Python 3 with `numpy` and `pillow`, and the
-US disc image of Digimon World listed in `games.json`.
+US disc images of Digimon World 1, 2 and 3 listed in `games.json`. Allow 2 GB for the converted files.
 
     python tools/psxdisc.py <folder with your disc images> dw1
+    python tools/psxdisc.py <folder with your disc images> dw2
+    python tools/psxdisc.py <folder with your disc images> dw3
     python tools/dw1_assets.py
+    python tools/dw2_assets.py
+    python tools/dw3_assets.py
     tools\build.bat
     play.bat
 
@@ -39,6 +43,8 @@ Without the converted files the game only shows these instructions.
 
 Developers: `tests/sim_test.cpp` checks the rules without the engine, `tools/check.sh` plays a scripted session
 and saves screenshots, and `tools/make_materials.py` rebuilds the materials.
+Start options: `-DWMap=3200` picks a place (World 3 stage number plus 3000), `-DWHour=21` the time of day, and
+`-DWTour=3200,3330` photographs places.
 
 ## Status
 

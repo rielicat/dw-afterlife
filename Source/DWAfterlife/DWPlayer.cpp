@@ -56,7 +56,7 @@ void ADWPlayer::CalcCamera(float Dt, FMinimalViewInfo& Out)
 	const DWDisc::FMap& M = Field->Map;
 	FVector2D Screen(16, 9); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Screen);
 	const float Aspect = Screen.Y > 0 ? Screen.X / Screen.Y : 16 / 9.f;
-	const float High = FMath::Min3(288.f, float(M.H), M.W / Aspect), Wide = High * Aspect;
+	const float High = M.bStage ? 330 : FMath::Min3(288.f, float(M.H), M.W / Aspect), Wide = High * Aspect;
 	const FVector At = GetActorLocation() * DWDisc::UnitsPerMetre / 100;
 	FVector2f P = M.Project(FVector3f(At.X, -60, -At.Y));
 	if (const Creature* T = Field->Sim.Find(Target))
@@ -64,7 +64,8 @@ void ADWPlayer::CalcCamera(float Dt, FMinimalViewInfo& Out)
 		const FVector2f To = M.Project(FVector3f(T->Pos.X, 0, -T->Pos.Y) * DWDisc::UnitsPerMetre) - P; const float Far = To.Size();
 		P += To * (.45f * FMath::Min(1.f, 160 / FMath::Max(1.f, Far)));
 	}   // keep the fight in view
-	const FVector2D Want(FMath::Clamp(P.X, Wide / 2, M.W - Wide / 2), FMath::Clamp(P.Y - High * .04f, High / 2, M.H - High / 2));
+	auto Keep = [](float At, float Half, float Size) { return Size < Half * 2 ? Size / 2 : FMath::Clamp(At, Half, Size - Half); };      // small rooms sit in the middle
+	const FVector2D Want(Keep(P.X, Wide / 2, M.W), Keep(P.Y - High * .04f, High / 2, M.H));
 	if (LastMap != M.Id || Dt <= 0) { if (LastMap != M.Id) Focus = Want; } else Focus = FMath::Vector2DInterpTo(Focus, Want, Dt, 7);
 	LastMap = M.Id;
 
@@ -188,9 +189,9 @@ void ADWPlayer::Tick(float Dt)
 	Figure->Tint = Field->Light();
 	Figure->Loop(Dir.IsNearlyZero() ? (Field->Sim.Find(Target) ? StandReady : Stand) : bWalk ? Walking : Running);
 
-	const int32 Mark = Field->Mark(P);
-	if (Mark < 110 || Mark > 119) bDoorsOpen = true;
-	else if (bDoorsOpen) { bDoorsOpen = false; const DWDisc::FEntrance& E = Field->Map.Doors[Mark - 110]; Field->TravelSoon(E.Map, E.Entrance); }
+	const int32 Exit = Field->Map.Exit(Field->Mark(P));
+	if (!Field->Map.Doors.IsValidIndex(Exit)) bDoorsOpen = true;
+	else if (bDoorsOpen) { bDoorsOpen = false; const DWDisc::FEntrance& E = Field->Map.Doors[Exit]; Field->TravelSoon(E.Map, E.Entrance); }
 
 	for (dwa::Food& F : Field->Sim.Plants)   // picking ripe fruit also takes it from the wild ones
 		if (F.Amount > .95f && Distance(F.Pos, P) < 1.3f) { F.Amount = 0; ++Food; ++Gifts; Figure->Act(PickUp, 1.5f); Field->Say(TEXT("Picked fruit: +1 food, +1 gift"), ADWWorld::Hex(0x3DDC84)); }
@@ -233,7 +234,7 @@ void ADWPlayer::Demo(float Dt)
 	const FVector F = FVector(DWDisc::Turned(Field->Map.Forward)).GetSafeNormal2D(), R = FVector(DWDisc::Turned(Field->Map.Right)).GetSafeNormal2D();
 	auto Beside = [&](float A, float B) { return Vec{ W.Player.X + float(R.X * A + F.X * B), W.Player.Y + float(R.Y * A + F.Y * B) }; };
 	if (At(0, 4)) Shot(TEXT("1_start.png"));
-	if (At(1, 4.5f)) Field->TravelSoon(2, 0);
+	if (At(1, 4.5f)) Field->TravelSoon(3335, 0);
 	if (At(2, 8)) Shot(TEXT("2_region.png"));
 	if (At(3, 8.5f)) { Creature& E = W.Spawn(Greymon, Beside(3, 1.5f), Owner::Wild); E.Aggression = 1; E.Hunger = .2f; Target = E.Id; W.Partner()->Discipline = 1; W.Equip(*W.Partner(), IronGauntlets); }
 	if (At(4, 9)) Give(Order::Attack);
@@ -244,7 +245,7 @@ void ADWPlayer::Demo(float Dt)
 	if (At(9, 16.5f)) for (int32 K = 0; K < 4 && !W.Recruit(); ++K) GiveGift();
 	if (At(10, 18.5f)) Shot(TEXT("5_recruit.png"));
 	if (At(11, 19)) Field->TravelSoon(112, 0);
-	if (At(12, 21.5f)) for (int32 I = 0; I < 10000; ++I) if (Field->Map.Ground[I] == 84) { W.Player = { (I % 100 - 49.5f) * W.Here.Cell, (I / 100 - 49.5f) * W.Here.Cell }; break; }
+	if (At(12, 21.5f)) for (int32 I = 0; I < Field->Map.Ground.Num(); ++I) if (Field->Map.Ground[I] == 84) { const FVector V = Field->Map.Middle(I) / 100; W.Player = { float(V.X), float(V.Y) }; break; }
 	if (At(13, 24)) StartTraining();
 	if (DemoStep > 14 && DemoStep < 17 && bTraining && Marker >= -.02f) Strike();
 	if (At(14, 24.9f)) Shot(TEXT("6_training.png"));

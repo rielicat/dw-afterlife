@@ -4,7 +4,8 @@
 class UTexture2D;
 
 /**
- * Reads the models and maps that tools/dw1_assets.py converted from the player's own disc.
+ * Reads the models and maps that the tools converted from the player's own discs.
+ * Map numbers: World 1 as on its disc, World 3 from 3000. Model numbers: World 1 as on its disc, World 2 from 1000.
  * Nothing from the disc is part of this project: without that local folder there is nothing to show.
  * Original space: x right, y down, z into the screen. 150 units make a metre here.
  */
@@ -36,19 +37,24 @@ namespace DWDisc
 
 	struct FEntrance { int32 X, Y, Z, Turn, Map, Entrance; };
 	struct FPieceFrame { int32 Time; FVector4f UV; };
-	struct FPiece { int32 X, Y, W, H; FVector3f At; int32 Blend; TArray<FPieceFrame> Frames; };
+	struct FPiece { int32 X, Y, W, H; FVector3f At; int32 Blend; TArray<FPieceFrame> Frames; };      // Blend 10: flat on the ground, 11: stands upright, 12: above everything
 	struct FMap
 	{
 		FString Code;
 		int32 Id = -1, W = 0, H = 0, Hours = 0;
 		FVector3f Eye, Target; float Lens = 1;
 		FVector3f Tint[3];
-		FEntrance Doors[10];
-		TArray<uint8> Ground;              // 100 x 100: 0 open, 128 blocked, 110..119 a way out
+		TArray<FEntrance> Doors;
+		int32 Side = 100, FirstExit = 110, Exits = 10;
+		float Cell = 2 / 3.f;
+		TArray<uint8> Ground;              // Side x Side: 0 open, 128 and up blocked, from FirstExit on a way out
+		bool bStage = false, bSky = false, bFront = false;      // World 3: drawn from far away, tinted by the hour, with a layer in front of everything
 		TArray<FIntPoint> Creatures;       // species, original health
 		TArray<FPiece> Pieces;
 		FVector3f Right, Down, Forward;
 
+		FVector Middle(int32 Square) const { return FVector(Square % Side - Side / 2 + .5f, Square / Side - Side / 2 + .5f, 0) * Cell * 100; }
+		int32 Exit(int32 Mark) const { return Mark >= FirstExit && Mark < FirstExit + Exits ? Mark - FirstExit : -1; }
 		FVector3f Ray(float PX, float PY) const { return Right * ((PX - W / 2) / Lens) + Down * ((PY - H / 2) / Lens) + Forward; }
 		FVector2f Project(const FVector3f& P, float* Depth = nullptr) const;
 	};

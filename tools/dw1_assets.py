@@ -3,7 +3,7 @@
     python tools/psxdisc.py <disc folder> dw1
     python tools/dw1_assets.py
 
-Output goes to work/dw1/cache, which git ignores. It is copyrighted material: never commit or share it.
+Output goes to work/cache, which git ignores. It is copyrighted material: never commit or share it.
 This script contains no game data. Names, skeletons and tables are read from the disc's own executable.
 """
 import math, struct, sys
@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 DISC = ROOT / "work/dw1/disc"
-OUT = ROOT / "work/dw1/cache"
+OUT = ROOT / "work/cache"
 EXE_BASE = 0x80090800 - 0x800          # load address minus the header (SLUS-01032)
 SKELETONS, FILE_NAMES, PARA, MAPS = 0x8011CE60, 0x8011D19C, 0x8012CEB4, 0x801292D4
 MOVES, MOVE_NAMES, ORIGINALS, PATHS, ITEM_COLOURS = 0x8012623C, 0x80126054, 0x8012A84C, 0x8012B66C, 0x80127BDC
@@ -348,7 +348,7 @@ class Map:
 HD = 3
 
 
-def enlarge(rgb, k=HD):
+def enlarge(rgb, k=HD, crisp=80):
     """Smooths away the 256-colour dither, enlarges, then restores the edges."""
     from PIL import Image, ImageFilter
     a = rgb.astype(np.float32); pad = np.pad(a, ((1, 1), (1, 1), (0, 0)), "edge")
@@ -360,7 +360,7 @@ def enlarge(rgb, k=HD):
                 w = np.exp(-((n - a) ** 2).sum(2) / 900) * (.8 if dx and dy else 1)
                 total += n * w[..., None]; weight += w
     im = Image.fromarray(np.clip(total / weight[..., None], 0, 255).astype(np.uint8))
-    return im.resize((im.width * k, im.height * k), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2.2, 80, 1))
+    return im.resize((im.width * k, im.height * k), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2.2, crisp, 1))
 
 
 def enlarge_alpha(a, k=HD):

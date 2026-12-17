@@ -48,8 +48,8 @@ def save(m):
 
 
 # Part of the light is always there, the rest comes from the sun, so shadows stay soft and colourful.
-def shared_light(m, colour, extra=None):
-    ambient = scalar(m, "Ambient", .55)
+def shared_light(m, colour, extra=None, always=.55):
+    ambient = scalar(m, "Ambient", always)
     glow = op(m, "Multiply", colour, ambient)
     out(op(m, "Add", glow, extra) if extra else glow, P.MP_EMISSIVE_COLOR)
     out(op(m, "Multiply", colour, op(m, "OneMinus", ambient)), P.MP_BASE_COLOR)
@@ -67,14 +67,15 @@ save(m)
 
 # The backdrop, fading between two times of day.
 m = start("M_Backdrop")
-shared_light(m, op(m, "LinearInterpolate", texture(m, "Tex"), texture(m, "Next"), scalar(m, "Mix", 0)))
+shade = lambda m: node(m, "VectorParameter", parameter_name="Shade", default_value=unreal.LinearColor(1, 1, 1, 1))
+shared_light(m, op(m, "Multiply", op(m, "LinearInterpolate", texture(m, "Tex"), texture(m, "Next"), scalar(m, "Mix", 0)), shade(m)), always=.35)
 save(m)
 
 # Foreground pieces carry colour already multiplied by coverage; item pictures have plain transparency.
 for name, blend in (("M_Piece", unreal.BlendMode.BLEND_ALPHA_COMPOSITE), ("M_Icon", unreal.BlendMode.BLEND_TRANSLUCENT)):
     m = start(name, unlit=True, blend=blend)
     a, b, mix = texture(m, "Tex"), texture(m, "Next"), scalar(m, "Mix", 0)
-    out(op(m, "LinearInterpolate", a, b, mix), P.MP_EMISSIVE_COLOR)
+    out(op(m, "Multiply", op(m, "LinearInterpolate", a, b, mix), shade(m)), P.MP_EMISSIVE_COLOR)
     out(op(m, "LinearInterpolate", (a, "A"), (b, "A"), mix), P.MP_OPACITY)
     save(m)
 

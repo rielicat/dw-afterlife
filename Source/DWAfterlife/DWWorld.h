@@ -59,6 +59,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UTexture2D>> Sheets;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Papers;        // everything that fades between times of day
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Scene;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FrontSkin;
+	UPROPERTY() TObjectPtr<UTexture2D> Front;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FruitSkin;
 	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Sun;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BackdropBase;

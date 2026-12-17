@@ -115,11 +115,11 @@ void ADWHUD::DrawHUD()
 	if (!F->bReady)
 	{
 		Rect(0, 0, W, 860, H(Ink)); Panel(W / 2 - 400, 220, 800, 270, true);
-		Text(TEXT("This game needs your own Digimon World disc"), W / 2, 248, 32, H(Ice), 1);
-		Text(TEXT("Nothing from the original games is included. Run these two once, then start again:"), W / 2, 306, 18, H(Dim), 1, false);
-		Text(TEXT("python tools/psxdisc.py <folder with your disc image> dw1"), W / 2, 350, 20, H(Signal), 1);
-		Text(TEXT("python tools/dw1_assets.py"), W / 2, 384, 20, H(Signal), 1);
-		Text(TEXT("Escape to close"), W / 2, 440, 16, H(Dim), 1, false);
+		Text(TEXT("This game needs your own Digimon World 1, 2 and 3 discs"), W / 2, 238, 32, H(Ice), 1);
+		Text(TEXT("Unpack each one, then convert them, from the project folder:"), W / 2, 290, 20, H(Dim), 1, false);
+		static const TCHAR* Lines[] = { TEXT("python tools/psxdisc.py <folder with the disc image> dw1     (then dw2, dw3)"), TEXT("python tools/dw1_assets.py"), TEXT("python tools/dw2_assets.py"), TEXT("python tools/dw3_assets.py") };
+		for (int32 I = 0; I < 4; ++I) Text(Lines[I], W / 2, 340 + I * 32, 20, H(Signal), 1);
+		Text(TEXT("Escape to close"), W / 2, 474, 14, H(Dim), 1, false);
 		return;
 	}
 	const dwa::World& S = F->Sim;
@@ -156,7 +156,7 @@ void ADWHUD::DrawHUD()
 			Text(UTF8_TO_TCHAR(T->F().Name.c_str()), Box.X + 40, Box.Y + 10, 22, H(Ice)); Text(FString::Printf(TEXT("Level %d"), T->Level), Box.X + 254, Box.Y + 14, 16, H(Dim), 2, false);
 			Bar(Box.X + 16, Box.Y + 43, 238, 12, T->Hp / T->Base[Stat::HP], H(Red));
 			Text(Doings(*T) + (T->Friendship > 0 ? FString::Printf(TEXT(", friendship %d%%"), FMath::RoundToInt(T->Friendship * 100)) : FString()), Box.X + 16, Box.Y + 62, 16, H(Ice), 0, false);
-			Text(T->Wins > 0 ? FString::Printf(TEXT("Has beaten your team %d time%s"), T->Wins, T->Wins > 1 ? TEXT("s") : TEXT("")) : FString::Printf(TEXT("Would live about %.0f days with you"), FMath::Max(0.f, T->Lifespan - T->Age)), Box.X + 16, Box.Y + 83, 16, H(Dim), 0, false);
+			Text(T->Wins > 0 ? FString::Printf(TEXT("Has beaten your team %d time%s"), T->Wins, T->Wins > 1 ? TEXT("s") : TEXT("")) : FString::Printf(TEXT("About %.0f days of life left"), FMath::Max(0.f, T->Lifespan - T->Age)), Box.X + 16, Box.Y + 83, 16, H(Dim), 0, false);
 		}
 	}
 

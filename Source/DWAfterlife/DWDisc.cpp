@@ -17,8 +17,8 @@ struct FReader
 	FString Text(int32 N) { TArray<ANSICHAR> T; Many(T, N); T.Add(0); return bOk ? FString(UTF8_TO_TCHAR(T.GetData())) : FString(); }
 };
 
-FString Folder() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("work/dw1/cache")); }
-bool Ready() { return FPaths::FileExists(Folder() / TEXT("models/003.bin")) && FPaths::FileExists(Folder() / TEXT("maps/109.bin")); }
+FString Folder() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("work/cache")); }
+bool Ready() { return FPaths::FileExists(Folder() / TEXT("models/003.bin")) && FPaths::FileExists(Folder() / TEXT("maps/3200.bin")); }
 UTexture2D* Texture(const FString& File)
 {
 	UTexture2D* T = FImageUtils::ImportFileAsTexture2D(Folder() / File);
@@ -109,13 +109,16 @@ FVector2f FMap::Project(const FVector3f& P, float* Depth) const
 bool LoadMap(int32 Id, FMap& M)
 {
 	FReader R;
-	if (!R.Open(Folder() / FString::Printf(TEXT("maps/%03d.bin"), Id)) || R.Get<uint32>() != 0x31505744) return false;
-	M = FMap(); M.Id = Id; M.Code = R.Text(32);
+	if (!R.Open(Folder() / FString::Printf(TEXT("maps/%03d.bin"), Id)) || !R.Has(4)) return false;
+	const uint32 Kind = R.Get<uint32>(); if (Kind != 0x31505744 && Kind != 0x32505744) return false;
+	M = FMap(); M.bStage = Kind == 0x32505744; M.Id = Id; M.Code = R.Text(32);
 	M.W = R.Get<int32>(); M.H = R.Get<int32>(); M.Hours = R.Get<int32>(); const int32 Pieces = R.Get<int32>(), Creatures = R.Get<int32>();
 	M.Eye = R.Get<FVector3f>(); M.Target = R.Get<FVector3f>(); M.Lens = R.Get<float>();
 	for (FVector3f& T : M.Tint) T = R.Get<FVector3f>();
-	for (FEntrance& E : M.Doors) E = R.Get<FEntrance>();
-	R.Many(M.Ground, 10000); R.Many(M.Creatures, Creatures);
+	int32 Doors = 10;
+	if (M.bStage) { M.Side = R.Get<int32>(); M.Cell = R.Get<float>(); Doors = R.Get<int32>(); M.bSky = R.Get<int32>() != 0; M.bFront = R.Get<int32>() != 0; M.FirstExit = 64; M.Exits = 32; }
+	if (!R.bOk || M.Side < 2 || M.Side > 2000 || M.Cell <= 0) return false;
+	R.Many(M.Doors, Doors); R.Many(M.Ground, int64(M.Side) * M.Side); R.Many(M.Creatures, Creatures);
 	for (int32 I = 0; I < Pieces && R.bOk; ++I)
 	{
 		FPiece P; P.X = R.Get<int32>(); P.Y = R.Get<int32>(); P.W = R.Get<int32>(); P.H = R.Get<int32>(); P.At = R.Get<FVector3f>(); P.Blend = R.Get<int32>();

@@ -11,7 +11,8 @@ using namespace dwa;
 
 static const FLinearColor Elements[] = {       // fire, battle, air, earth, ice, machine, filth
 	{ 1, .32f, .04f }, { 1, .8f, .25f }, { .45f, .85f, 1 }, { .9f, .55f, .2f }, { .35f, .7f, 1 }, { .75f, .5f, 1 }, { .55f, .9f, .2f } };
-static const float FarAway = 45000;            // original units; everything without ground behind it is drawn here
+static const float FarAway = 200000;           // original units; everything without ground behind it is drawn here
+static const int32 Gym = 112, Park = 3330;      // World 1's training ground stands behind the door of World 3's training building
 
 ADWWorld::ADWWorld()
 {
@@ -19,7 +20,7 @@ ADWWorld::ADWWorld()
 	RootComponent = CreateDefaultSubobject<USceneComponent>("Root");
 	auto Mesh = [this](const TCHAR* Name) { auto* M = CreateDefaultSubobject<UProceduralMeshComponent>(Name); M->SetupAttachment(RootComponent); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false); return M; };
 	Backdrop = Mesh(TEXT("Backdrop")); Fruit = Mesh(TEXT("Fruit")); Glitter = Mesh(TEXT("Glitter"));
-	Fruit->SetTranslucentSortPriority(400); Glitter->SetTranslucentSortPriority(1000); Glitter->BoundsScale = 50;
+	Fruit->SetTranslucentSortPriority(299); Glitter->SetTranslucentSortPriority(1000); Glitter->BoundsScale = 50;
 	Sun = CreateDefaultSubobject<UDirectionalLightComponent>("Sun"); Sun->SetupAttachment(RootComponent); Sun->SetMobility(EComponentMobility::Movable);
 	Sun->DynamicShadowDistanceMovableLight = 60000; Sun->LightSourceAngle = 2.5f;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> B(TEXT("/Game/Materials/M_Backdrop")), P(TEXT("/Game/Materials/M_Piece")), A(TEXT("/Game/Materials/M_Icon")), S(TEXT("/Game/Materials/M_Spark"));
@@ -48,7 +49,8 @@ void ADWWorld::BeginPlay()
 	Icons = DWDisc::Texture(TEXT("items.png"));
 	FruitSkin = UMaterialInstanceDynamic::Create(IconBase, this); FruitSkin->SetTextureParameterValue(TEXT("Tex"), Icons); FruitSkin->SetTextureParameterValue(TEXT("Next"), Icons);
 	Sim.Start(Seed, 0);
-	int32 First = 109; FParse::Value(FCommandLine::Get(), TEXT("DWMap="), First);
+	float At; if (FParse::Value(FCommandLine::Get(), TEXT("DWHour="), At)) Sim.Time = FMath::Frac(At / 24 + .65f) * DaySeconds;      // for checking evening and night
+	int32 First = Park; FParse::Value(FCommandLine::Get(), TEXT("DWMap="), First);
 	bReady = Travel(First, 0);
 	Say(TEXT("Your partner is waiting for you"), Hex(0xE9EFFF));
 }
@@ -57,12 +59,12 @@ void ADWWorld::BeginPlay()
 
 int32 ADWWorld::Mark(Vec P) const
 {
-	const int32 X = FMath::FloorToInt(P.X / Sim.Here.Cell) + 50, Y = FMath::FloorToInt(P.Y / Sim.Here.Cell) + 50;
-	return Map.Ground.Num() == 10000 && X >= 0 && Y >= 0 && X < 100 && Y < 100 ? Map.Ground[Y * 100 + X] : 128;
+	const int32 S = Map.Side, X = FMath::FloorToInt(P.X / Map.Cell) + S / 2, Y = FMath::FloorToInt(P.Y / Map.Cell) + S / 2;
+	return Map.Ground.Num() == S * S && X >= 0 && Y >= 0 && X < S && Y < S ? Map.Ground[Y * S + X] : 128;
 }
 int32 ADWWorld::Station() const
 {
-	if (Map.Id != 112) return -1;       // the original training ground marks its six machines 81 to 86
+	if (Map.Id != Gym) return -1;       // the original training ground marks its six machines 81 to 86
 	for (int32 DY = -2; DY < 3; ++DY) for (int32 DX = -2; DX < 3; ++DX)
 	{
 		const int32 M = Mark({ Sim.Player.X + DX * .6f, Sim.Player.Y + DY * .6f });
@@ -76,30 +78,33 @@ bool ADWWorld::Travel(int32 Id, int32 Door)
 {
 	DWDisc::FMap M;
 	if (!DWDisc::LoadMap(Id, M)) return false;
-	Map = MoveTemp(M);
-	Region R; R.Id = Id; R.Walk.resize(10000);
-	for (int32 I = 0; I < 10000; ++I) R.Walk[I] = Map.Ground[I] < 128;
+	const bool bNew = M.Id != Map.Id; Map = MoveTemp(M);
+	if (Id == Gym) for (DWDisc::FEntrance& E : Map.Doors) { E.Map = Park; E.Entrance = 0; }
+	Region R; R.Id = Id; R.Side = Map.Side; R.Cell = Map.Cell; R.Walk.resize(Map.Ground.Num());
+	for (int32 I = 0; I < Map.Ground.Num(); ++I) R.Walk[I] = Map.Ground[I] < 128;
 	const bool bPeople = Map.Code.StartsWith(TEXT("TWN")) || Map.Code.StartsWith(TEXT("ROOM")) || Map.Code.StartsWith(TEXT("TEND")) || Map.Code.StartsWith(TEXT("MGEN"));   // towns and houses
-	if (!bPeople) for (const FIntPoint& C : Map.Creatures)
+	if (Map.bStage) for (const FIntPoint& C : Map.Creatures) { const int32 F = DWDisc::FormFor(C.X); if (F >= 0) R.Roster.push_back({ F, FMath::Clamp(C.Y, 1, 60) }); }
+	else if (!bPeople) for (const FIntPoint& C : Map.Creatures)
 	{
 		const int32 F = C.Y < 9000 ? DWDisc::FormFor(C.X) : -1;        // the rest are shopkeepers and story characters
 		if (F >= 0 && GetForm(F).Stage < 3) R.Roster.push_back({ F, FMath::Clamp(FMath::RoundToInt(C.Y / 130.f), 2, 40) });
 	}
 	Ways.Reset();
-	for (int32 N = 110; N < 120; ++N)
+	for (int32 N = Map.FirstExit; N < Map.FirstExit + Map.Exits; ++N)
 	{
 		FVector Sum(0); int32 Count = 0;
-		for (int32 I = 0; I < 10000; ++I) if (Map.Ground[I] == N) { Sum += FVector(I % 100 - 49.5f, I / 100 - 49.5f, 0) * R.Cell * 100; ++Count; }
+		for (int32 I = 0; I < Map.Ground.Num(); ++I) if (Map.Ground[I] == N) { Sum += Map.Middle(I); ++Count; }
 		if (Count) Ways.Add(Sum / Count);
 	}
-	R.Crowd = FMath::Min<int32>(R.Roster.size(), 6); R.Plants = R.Crowd ? 4 : 0;
-	const DWDisc::FEntrance& E = Map.Doors[FMath::Clamp(Door, 0, 9)];
+	R.Crowd = R.Roster.empty() ? 0 : Map.bStage ? 10 : FMath::Min<int32>(R.Roster.size(), 6); R.Plants = !R.Crowd ? 0 : Map.bStage ? 7 : 4;
+	const DWDisc::FEntrance E = Map.Doors.IsValidIndex(Door) ? Map.Doors[Door] : Map.Doors.Num() ? Map.Doors[0] : DWDisc::FEntrance{};
 	R.Enter = { E.X / DWDisc::UnitsPerMetre, -E.Z / DWDisc::UnitsPerMetre };
 	for (auto& V : Views) V.Value->Destroy();
 	for (ADWCreature* G : Ghosts) G->Destroy();
 	Views.Reset(); Ghosts.Reset(); Plans.Reset(); Shots.Reset(); Sparks.Reset(); Numbers.Reset();
 	Sim.Enter(R);
 	BuildScenery();
+	if (Map.bStage && bNew) Say(Map.Code, Hex(0xE9EFFF));
 	return true;
 }
 
@@ -113,8 +118,12 @@ static float GroundDepth(const DWDisc::FMap& M, const FVector3f& Ray)
 	return FMath::Clamp(T, 10.f, FarAway);
 }
 
+// In front of anything that can stand on this map, yet behind the camera's own nose.
+static float NearDepth(const DWDisc::FMap& M) { return FMath::Abs(M.Eye.Y) * 2 * .6f; }
+
 void ADWWorld::BuildScenery()
 {
+	Front = nullptr; FrontSkin = nullptr;
 	Scenes.Reset(); Sheets.Reset(); Papers.Reset();
 	for (int32 H = 0; H < FMath::Max(1, Map.Hours); ++H)
 	{
@@ -142,10 +151,20 @@ void ADWWorld::BuildScenery()
 	for (int32 I = 0; I < Map.Pieces.Num(); ++I)
 	{
 		auto* V = NewObject<UProceduralMeshComponent>(this); V->SetupAttachment(RootComponent); V->SetCollisionEnabled(ECollisionEnabled::NoCollision); V->SetCastShadow(false);
-		V->SetTranslucentSortPriority(Order.IndexOfByKey(I)); V->RegisterComponent();
+		V->SetTranslucentSortPriority(Map.Pieces[I].Blend == 12 ? 301 : FMath::Min(299, Order.IndexOfByKey(I))); V->RegisterComponent();
 		PieceViews.Add(V); PieceInfo.Add({ I }); DrawPiece(I, true);
 		auto* Skin = UMaterialInstanceDynamic::Create(PieceBase, this);
 		V->SetMaterial(0, Skin); Papers.Add(Skin);
+	}
+	if (Map.bFront)
+	{
+		auto* V = NewObject<UProceduralMeshComponent>(this); V->SetupAttachment(RootComponent); V->SetCollisionEnabled(ECollisionEnabled::NoCollision); V->SetCastShadow(false);
+		V->SetTranslucentSortPriority(300); V->RegisterComponent(); PieceViews.Add(V);
+		TArray<FVector> FP, FN; TArray<FVector2D> FUV;
+		for (int32 K = 0; K < 4; ++K) { const float A = K == 1 || K == 2, B = K > 1; FP.Add(FVector(DWDisc::ToEngine(Map.Eye + Map.Ray(Map.W * A, Map.H * B) * NearDepth(Map)))); FN.Add(FVector::UpVector); FUV.Add(FVector2D(A, B)); }
+		V->CreateMeshSection_LinearColor(0, FP, { 0, 1, 2, 0, 2, 3 }, FN, FUV, {}, {}, false);
+		Front = DWDisc::Texture(FString::Printf(TEXT("maps/%03d_f.png"), Map.Id)); FrontSkin = UMaterialInstanceDynamic::Create(PieceBase, this);
+		FrontSkin->SetTextureParameterValue(TEXT("Tex"), Front); FrontSkin->SetTextureParameterValue(TEXT("Next"), Front); V->SetMaterial(0, FrontSkin);
 	}
 	const float C = Clock(); SetHour(Map.Hours < 3 ? 0 : C >= 6 && C < 16 ? 0 : C >= 16 && C < 20 ? 1 : 2, true);
 
@@ -153,6 +172,8 @@ void ADWWorld::BuildScenery()
 	const FVector Beam = (R * .5f + F * .3f - FVector::UpVector).GetSafeNormal();
 	Sun->SetWorldRotation(Beam.Rotation()); Sun->SetIntensity(UE_PI / FMath::Max(.2f, float(-Beam.Z)));   // open ground keeps exactly the painted colour
 	Sun->SetLightColor(FLinearColor::White);
+	// Seen from 400 m away everything sits in the last shadow cascades, so those must be as fine as the near ones.
+	Sun->SetDynamicShadowDistanceMovableLight(Map.bStage ? 50000 : 60000); Sun->SetCascadeDistributionExponent(Map.bStage ? 1 : 3); Sun->SetDynamicShadowCascades(Map.bStage ? 10 : 4);
 }
 
 void ADWWorld::DrawPiece(int32 I, bool bNew)
@@ -164,7 +185,10 @@ void ADWWorld::DrawPiece(int32 I, bool bNew)
 	for (int32 Y = 0; Y <= NY; ++Y) for (int32 X = 0; X <= NX; ++X)
 	{
 		const float A = float(X) / NX, B = float(Y) / NY; const FVector3f R = Map.Ray(Q.X + Q.W * A, Q.Y + Q.H * B);
-		P.Add(FVector(DWDisc::ToEngine(Map.Eye + R * FMath::Min(D, GroundDepth(Map, R) * .997f))));      // never behind the painted ground
+		float At = D; const float G = GroundDepth(Map, R);
+		if (Q.Blend == 11) At = R.Z > 1e-4f ? (Q.At.Z - Map.Eye.Z) / R.Z : FarAway;      // an upright wall on the line it stands on
+		else if (Q.Blend == 12) At = NearDepth(Map) * .99f;
+		P.Add(FVector(DWDisc::ToEngine(Map.Eye + R * FMath::Min(At, G - FMath::Min(G * .003f, 8.f)))));      // never behind the painted ground
 		N.Add(FVector::UpVector); UV.Add(FVector2D(FMath::Lerp(U.X, U.Z, A), FMath::Lerp(U.Y, U.W, B)));
 		if (X < NX && Y < NY) { const int32 K = P.Num() - 1; T.Append({ K, K + 1, K + NX + 2, K, K + NX + 2, K + NX + 1 }); }
 	}
@@ -332,6 +356,14 @@ void ADWWorld::Tick(float Dt)
 		if (V.Timer >= FMath::Max(1, F[V.Frame].Time)) { V.Timer = 0; V.Frame = (V.Frame + 1) % F.Num(); DrawPiece(I, false); }
 	}
 	const float C = Clock(); const int32 Want = Map.Hours < 3 ? 0 : C >= 6 && C < 16 ? 0 : C >= 16 && C < 20 ? 1 : 2;
+	if (Map.bStage)
+	{	// World 3 was painted once, at noon: evening and night are light on top of it
+		auto Near = [C](float From, float Full, float Until, float To) { return FMath::SmoothStep(From, Full, C) * (1 - FMath::SmoothStep(Until, To, C)); };
+		const float Dusk = Near(16, 18, 19, 21) + Near(4.5f, 5.5f, 6, 7.5f), Night = FMath::Max(FMath::SmoothStep(19.f, 21.5f, C), 1 - FMath::SmoothStep(4.f, 6.f, C));
+		Shade = Map.bSky ? FMath::Lerp(FMath::Lerp(FLinearColor::White, FLinearColor(1, .66f, .44f), Dusk * .8f), FLinearColor(.2f, .3f, .62f), Night * .85f) : FLinearColor::White;
+		for (UMaterialInstanceDynamic* M : Papers) M->SetVectorParameterValue(TEXT("Shade"), Shade);
+		if (FrontSkin) FrontSkin->SetVectorParameterValue(TEXT("Shade"), Shade);
+	}
 	if (Want != Hour && Mix >= 1) SetHour(Want, false);
 	if (Mix < 1)
 	{

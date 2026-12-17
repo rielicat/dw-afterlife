@@ -16,6 +16,15 @@ it work; every number is a starting value for playtesting.
 
 - The original scenery, models and animation are the game's look, read from the player's own discs. **[You]**
 - Digimon come from Worlds 1 and 2; the map and story are World 3's. **[You]**
+- Where a Digimon is in both games, World 1's model is used, because it has more animation. World 2 has no walking,
+  so its Digimon get a walk made by the converter. **[Proposed]**
+- World 2's Digimon grow into others of the same type at the next stage of life. **[Proposed]**
+- Wild Digimon live where World 3 had random battles. Which ones depends on the place, and their level rises along
+  the story's route. **[Proposed]**
+- World 3 was painted at noon; dusk and night are our own light on top of it. **[Proposed]**
+- Until story events and field moves exist, the map adds crossings and station links wherever a place would
+  otherwise be sealed. **[Proposed]**
+- The training building in Central Park leads to World 1's training ground. **[Proposed]**
 - Cameras stay where the original artists put them. Characters are lit and cast real shadows. **[Proposed]**
 
 ## Party
