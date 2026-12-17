@@ -1,0 +1,7 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.3",
+  "Description": "DW Afterlife: raise a digital creature through many lives.",
+  "Plugins": [{"Name": "ProceduralMeshComponent", "Enabled": true}],
+  "Modules": [{"Name": "DWAfterlife", "Type": "Runtime", "LoadingPhase": "Default"}]
+}
