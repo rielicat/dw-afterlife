@@ -12,6 +12,12 @@ it work; every number is a starting value for playtesting.
 3. Losing a recruit matters, because it is permanent. **[You]**
 4. What you see is what you get: equipment is visible and works the way it looks. **[You]**
 
+## Look and world
+
+- The original scenery, models and animation are the game's look, read from the player's own discs. **[You]**
+- Digimon come from Worlds 1 and 2; the map and story are World 3's. **[You]**
+- Cameras stay where the original artists put them. Characters are lit and cast real shadows. **[Proposed]**
+
 ## Party
 
 - One **partner**, plus at most one **recruit** at a time. **[You]**
@@ -34,8 +40,8 @@ full, the Digimon offers to join. If the slot is taken, you must say goodbye to 
 - At 0 HP a Digimon is *downed*. A revival item saves it if used before the battle ends.
 - A recruit still downed at the end of a battle dies. A partner loses a life and some happiness, as in
   World 1; at no lives, or at the end of its natural lifespan, it is reborn.
-- Recruits age too. **[You]** A wild Digimon joins at the age it already is, so an old, powerful recruit has
-  less time left than a young one. Its age is shown before you accept.
+- Recruits age too. **[You]** Each one has a different number of days left when it joins, shown before you
+  accept.
 - As a recruit nears the end it slows down and behaves differently, so its death is never a surprise. One that
   dies of old age leaves a keepsake.
 - A recruit's equipment returns to your bag when it dies.
@@ -63,29 +69,31 @@ Battles raise **level**; training raises **stats**. This keeps both activities w
 - A charge gauge fills in battle and powers finishing moves.
 - Matchups: Vaccine > Virus > Data > Vaccine, with elements on top.
 
-## Living world **[You: wild Digimon gain experience and evolve from their actions]**
+## Living world
 
-Wild Digimon follow the same rules as yours. They are individuals, not spawns. Details below are [Proposed].
+Wild Digimon spawn, live their routines and can grow into threats, but only at your expense.
 
-- **Needs drive behaviour:** each gets hungry, tired and curious, and has a temperament. It forages, hunts, rests,
-  plays, defends territory or flees accordingly.
-- **Actions give experience, and shape evolution:**
+**Rules [You]**
+- They simply spawn. They do not hatch, age or die of old age, and they do not fight each other.
+- They gain experience and digivolve **only by defeating your Digimon**.
+- The one exception is friendly fire: if an attack meant for your team kills another wild Digimon, the attacker
+  gains that experience.
+- What they become depends on how they behaved.
 
-| What it does most | Grows | Tends to evolve into |
-|---|---|---|
-| Fights and hunts | Attack | Aggressive, often Virus forms |
-| Forages and explores | Speed, brains | Agile, often Data forms |
-| Defends territory or others | Defence, HP | Sturdy, often Vaccine forms |
-| Starves or keeps losing | Little | Stunted forms, or it dies |
+**Details [Proposed]**
 
-- **Life cycle:** eggs hatch, Digimon age, evolve and die. Births depend on food and crowding, so regions
-  neither empty nor overflow.
-- **Memory:** an individual remembers being fed, hurt or beaten by you. One you spared may return evolved,
-  as a friend or a rival.
-- **Consequences:** clear out the hunters and foragers multiply; overfeed an area and it gets crowded.
-- **Performance:** nearby Digimon are fully simulated. Distant regions advance in coarse steps using the same
-  rules, so time passes everywhere.
-- **Safety net:** story characters and the last members of a needed species cannot be lost for good.
+| How it behaved | Tends to evolve into |
+|---|---|
+| Hunted your team down | Aggressive, often Virus forms |
+| Fought back when provoked, or guarded its ground | Sturdy, often Vaccine forms |
+| Mostly roamed and foraged | Agile, often Data forms |
+
+- **Routines:** each has a temperament, gets hungry and tired, and forages, rests, roams or guards a home spot.
+- **Careless specials:** a wild Digimon's special attack can catch others beside its target. They never retaliate.
+- **After a win** it leaves your team alone for a while, so a defeat does not become a loop.
+- **Memory:** its wins against you are shown when you target it, so a returning rival is recognisable.
+- **Spawning:** a region refills over time, always out of your sight.
+- A wild Digimon's age only starts counting once it joins you as a recruit.
 
 ## Equipment
 
@@ -265,7 +273,7 @@ Guard Teams (the World 3 story already supplies rivals), the Digi-Beetle, online
 ## First playable version
 
 The first milestone is a single field: partner care, real-time orders, one training minigame, visible gauntlets,
-one recruit that ages, and a small wild population that forages, fights, gains experience and evolves.
+one recruit that ages, and wild Digimon that gain experience and digivolve by beating your team.
 
 The full first version is one region, a small hub and one dungeon with: a partner that can be raised, dies and is reborn; one
 recruitable species; three minigames; six equipment items; one DNA fusion; one leader battle; the first two

@@ -2,6 +2,6 @@
   "FileVersion": 3,
   "EngineAssociation": "5.3",
   "Description": "DW Afterlife: raise a digital creature through many lives.",
-  "Plugins": [{"Name": "ProceduralMeshComponent", "Enabled": true}],
+  "Plugins": [{"Name": "ProceduralMeshComponent", "Enabled": true}, {"Name": "AndroidFileServer", "Enabled": false}, {"Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": ["Editor"]}],
   "Modules": [{"Name": "DWAfterlife", "Type": "Runtime", "LoadingPhase": "Default"}]
 }

@@ -1,26 +1,39 @@
 #include "Sim/Sim.h"
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace dwa
 {
 static constexpr uint8_t HandsBit = 1, JawBit = 2, TailBit = 4;
 
-static const Form Forms[FormCount] = {
-	{ "Dotling",  0, Type::Data,    JawBit,                     .5f, { "Nip", Part::Jaw, 8, 0, 1.5f },          { "Spark", Part::Beam, 14, 15, 8 } },
-	{ "Emberkin", 1, Type::Vaccine, HandsBit | JawBit | TailBit, .9f, { "Jab", Part::Fist, 12, 0, 2 },           { "Cinder Shot", Part::Beam, 24, 25, 12 } },
-	{ "Rendclaw", 2, Type::Virus,   HandsBit | JawBit | TailBit, 1.5f, { "Rake", Part::Claw, 17, 0, 2.6f },       { "Tearing Rush", Part::Claw, 36, 35, 4 } },
-	{ "Swiftail", 2, Type::Data,    JawBit | TailBit,            1.2f, { "Tail Flick", Part::Tail, 14, 0, 2.6f }, { "Static Lance", Part::Beam, 32, 30, 14 } },
-	{ "Bulwark",  2, Type::Vaccine, HandsBit | JawBit,           1.7f, { "Hammer Fist", Part::Fist, 16, 0, 2.8f },{ "Quake Punch", Part::Fist, 34, 35, 5 } },
-	{ "Husk",     2, Type::Virus,   JawBit,                      1.f, { "Gnaw", Part::Jaw, 11, 0, 2 },           { "Rot Breath", Part::Beam, 20, 25, 8 } },
-};
+std::vector<Form>& Forms()
+{
+	static std::vector<Form> All = {
+		{ "Koromon",      0, Type::Data,    JawBit,                      .45f, { "Bubble", Part::Jaw, 8, 0, .7f },        { "Bubble", Part::Beam, 14, 15, 5 },       { Agumon, Agumon, Agumon, Agumon }, 2 },
+		{ "Agumon",       1, Type::Vaccine, HandsBit | JawBit | TailBit, .7f,  { "Sonic Jab", Part::Fist, 12, 0, .6f },   { "Pepper Breath", Part::Beam, 24, 25, 8 },{ Greymon, Birdramon, Tyrannomon, Numemon }, 3 },
+		{ "Greymon",      2, Type::Vaccine, HandsBit | JawBit | TailBit, 1.1f, { "Claw Swipe", Part::Claw, 17, 0, .8f },  { "Mega Flame", Part::Beam, 36, 35, 9 },   { MetalGreymon, MetalGreymon, MetalGreymon, -1 }, 5 },
+		{ "Birdramon",    2, Type::Vaccine, JawBit | TailBit,            1.f,  { "Peck", Part::Jaw, 14, 0, .9f },         { "Meteor Wing", Part::Beam, 32, 30, 10 }, { Phoenixmon, Phoenixmon, Phoenixmon, -1 }, 21 },
+		{ "Tyrannomon",   2, Type::Data,    HandsBit | JawBit,           1.1f, { "Heavy Jab", Part::Fist, 16, 0, .9f },   { "Blaze Blast", Part::Beam, 34, 35, 8 },  { Megadramon, MetalGreymon, Megadramon, -1 }, 8 },
+		{ "Numemon",      2, Type::Virus,   JawBit,                      .8f,  { "Gnaw", Part::Jaw, 11, 0, .7f },         { "Party Time", Part::Beam, 20, 25, 7 },   { Monzaemon, Monzaemon, Monzaemon, -1 }, 11 },
+		{ "MetalGreymon", 3, Type::Virus,   HandsBit | JawBit | TailBit, 1.2f, { "Claw Swipe", Part::Claw, 21, 0, 1 },    { "Giga Blast", Part::Beam, 44, 45, 11 },  { -1, -1, -1, -1 }, 12 },
+		{ "Phoenixmon",   3, Type::Vaccine, JawBit | TailBit,            1.2f, { "Peck", Part::Jaw, 18, 0, 1 },           { "Crimson Flare", Part::Beam, 42, 42, 12 }, { -1, -1, -1, -1 }, 59 },
+		{ "Megadramon",   3, Type::Virus,   HandsBit | JawBit | TailBit, 1.3f, { "Claw Swipe", Part::Claw, 22, 0, 1 },    { "Genocide Attack", Part::Beam, 44, 45, 11 }, { -1, -1, -1, -1 }, 54 },
+		{ "Monzaemon",    3, Type::Vaccine, HandsBit | JawBit,           1.f,  { "Heavy Jab", Part::Fist, 20, 0, 1 },     { "Lovely Attack", Part::Beam, 38, 38, 9 }, { -1, -1, -1, -1 }, 14 },
+	};
+	return All;
+}
+int FindForm(int Model)
+{
+	for (size_t I = 0; I < Forms().size(); ++I) if (Forms()[I].Model == Model) return int(I);
+	return -1;
+}
 static const Gear Gears[GearCount] = {
 	{ "Iron Gauntlets", Slot::Hands, Part::Fist, 18, -4 },
 	{ "Claw Blades",    Slot::Hands, Part::Claw, 18, 0 },
 	{ "Steel Fangs",    Slot::Jaw,   Part::Jaw,  14, 0 },
 	{ "Tail Mace",      Slot::Tail,  Part::Tail, 20, -6 },
 };
-const Form& GetForm(int Id) { return Forms[Id]; }
 const Gear& GetGear(int Id) { return Gears[Id]; }
 
 static float Clamp01(float V) { return std::min(1.f, std::max(0.f, V)); }
@@ -55,13 +68,13 @@ float Creature::Speed() const
 
 int EvolutionFor(const Creature& C)
 {
-	const int Stage = C.F().Stage;
-	if (Stage == 0) return C.Level >= 3 ? int(Emberkin) : -1;
-	if (Stage != 1 || C.Level < 8) return -1;
+	static const int Needs[] = { 3, 8, 20 };
+	const Form& F = C.F();
+	if (F.Stage > 2 || C.Level < Needs[F.Stage]) return -1;
 	const Deeds& D = C.Did;
-	if (D.Hardship > D.Fight + D.Forage + D.Guard) return Husk;
-	if (D.Fight >= D.Forage && D.Fight >= D.Guard) return Rendclaw;
-	return D.Forage >= D.Guard ? Swiftail : Bulwark;
+	if (D.Hardship > D.Fight + D.Forage + D.Guard && F.Next[3] >= 0) return F.Next[3];
+	if (D.Fight >= D.Forage && D.Fight >= D.Guard) return F.Next[0];
+	return D.Forage >= D.Guard ? F.Next[1] : F.Next[2];
 }
 
 Creature* World::Find(int Id)
@@ -84,20 +97,116 @@ void World::Say(Event E, const Creature& C, std::string Text, int Other, float A
 {
 	Log.push_back({ E, C.Id, Other, Amount, std::move(Text) });
 }
+
+// ---- finding a way ----
+
+static int SquareOf(const Region& R, Vec P)
+{
+	const int X = int(std::floor(P.X / R.Cell)) + R.Side / 2, Y = int(std::floor(P.Y / R.Cell)) + R.Side / 2;
+	return X < 0 || Y < 0 || X >= R.Side || Y >= R.Side ? -1 : Y * R.Side + X;
+}
+static Vec CentreOf(const Region& R, int S) { return { (S % R.Side - R.Side / 2 + .5f) * R.Cell, (S / R.Side - R.Side / 2 + .5f) * R.Cell }; }
+// Spreads out from a square over open ground. From[s] is the square it was reached from; stops early at Goal.
+static std::vector<int> Spread(const Region& R, int Start, int Goal)
+{
+	std::vector<int> From(R.Walk.size(), -1); std::deque<int> Q{ Start }; From[Start] = Start;
+	while (!Q.empty())
+	{
+		const int S = Q.front(), X = S % R.Side, Y = S / R.Side; Q.pop_front();
+		if (S == Goal) break;
+		static const int DX[] = { 1, -1, 0, 0, 1, 1, -1, -1 }, DY[] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+		for (int K = 0; K < 8; ++K)
+		{
+			const int NX = X + DX[K], NY = Y + DY[K], N = NY * R.Side + NX;
+			if (NX < 0 || NY < 0 || NX >= R.Side || NY >= R.Side || !R.Walk[N] || From[N] >= 0) continue;
+			if (K > 3 && (!R.Walk[Y * R.Side + NX] || !R.Walk[NY * R.Side + X])) continue;   // no cutting corners
+			From[N] = S; Q.push_back(N);
+		}
+	}
+	return From;
+}
+bool World::Walkable(Vec P) const
+{
+	if (Here.Walk.empty()) return std::fabs(P.X) <= Half && std::fabs(P.Y) <= Half;
+	const int S = SquareOf(Here, P);
+	return S >= 0 && Here.Walk[S];
+}
+bool World::Clear(Vec A, Vec B) const
+{
+	if (Here.Walk.empty()) return true;
+	const int N = int(Distance(A, B) / .25f) + 1;
+	for (int I = 1; I <= N; ++I) if (!Walkable({ A.X + (B.X - A.X) * I / N, A.Y + (B.Y - A.Y) * I / N })) return false;
+	return true;
+}
+Vec World::Nearest(Vec P) const
+{
+	if (Walkable(P) || Here.Walk.empty()) return P;
+	Vec Best = P; float D = 1e9f;
+	for (int S = 0; S < int(Here.Walk.size()); ++S) if (Here.Walk[S]) { const Vec C = CentreOf(Here, S); const float E = Distance(C, P); if (E < D) { D = E; Best = C; } }
+	return Best;
+}
+Vec World::Route(Creature& C, Vec To)
+{
+	if (Here.Walk.empty() || Clear(C.Pos, To)) return To;
+	if (C.WayAge < .5f && Distance(C.WayTo, To) < 1.5f && Distance(C.Pos, C.Way) > .2f && Clear(C.Pos, C.Way)) return C.Way;
+	C.WayTo = To; C.WayAge = 0; C.Way = C.Pos = Nearest(C.Pos);
+	const int Start = SquareOf(Here, C.Pos), Goal = SquareOf(Here, Nearest(To));
+	const std::vector<int> From = Spread(Here, Goal, Start);      // backwards, so the path can be read from here
+	if (From[Start] < 0) return C.Pos;
+	for (int S = Start; S != Goal; S = From[S]) { const Vec P = CentreOf(Here, From[S]); if (S != Start && !Clear(C.Pos, P)) break; C.Way = P; }
+	return C.Way;
+}
 Vec World::RandomSpot(Vec A, float R)
 {
-	const float L = Half - 2;
-	return { std::min(L, std::max(-L, A.X + Rand.Range(-R, R))), std::min(L, std::max(-L, A.Y + Rand.Range(-R, R))) };
+	const float L = (Here.Walk.empty() ? Half : Here.Side * Here.Cell / 2) - 2;
+	Vec P = A;
+	for (int Try = 0; Try < 40; ++Try)
+	{
+		P = { std::min(L, std::max(-L, A.X + Rand.Range(-R, R))), std::min(L, std::max(-L, A.Y + Rand.Range(-R, R))) };
+		if (Walkable(P)) return P;
+	}
+	return Nearest(P);
+}
+void World::Enter(const Region& R)
+{
+	Left& Old = Elsewhere[Here.Id]; Old.Wild.clear(); Old.Plants = std::move(Plants);
+	std::vector<Creature> Party;
+	for (Creature& C : All) if (C.Alive) (C.Who == Owner::Wild ? Old.Wild : Party).push_back(C);
+	All = std::move(Party);
+	Here = R; Crowd = R.Crowd; Player = R.Enter;
+	if (!Here.Walk.empty())
+	{	// only ground that can actually be reached counts
+		Here.Enter = Player = Nearest(R.Enter);
+		const std::vector<int> From = Spread(Here, SquareOf(Here, Player), -1);
+		for (size_t S = 0; S < From.size(); ++S) Here.Walk[S] = From[S] >= 0;
+	}
+	for (Creature& C : All) { C.Pos = RandomSpot(Player, 1.6f); C.Target = -1; C.Told = Order::Free; C.WayAge = 9; if (C.Now != Doing::Downed) C.Now = Doing::Follow; }
+	const auto Known = Elsewhere.find(R.Id);
+	if (Known == Elsewhere.end())
+	{
+		Plants.clear();
+		for (int I = 0; I < R.Plants; ++I) Plants.push_back({ RandomSpot({}, Half), Rand.Range(.4f, 1) });
+		for (int I = 0; I < Crowd; ++I) SpawnWild(9);
+		return;
+	}
+	Plants = std::move(Known->second.Plants);
+	for (Creature C : Known->second.Wild)
+	{
+		C.Target = -1; C.Now = Doing::Wander;
+		if (Distance(C.Pos, Player) < 6) C.Pos = C.Goal = RandomSpot({}, Half);
+		All.push_back(C);
+	}
 }
 
-Creature& World::Spawn(int FormIdx, Vec At, Owner Who)
+Creature& World::Spawn(int FormIdx, Vec At, Owner Who, int Level)
 {
 	Creature C;
 	C.Id = NextId++; C.FormIdx = FormIdx; C.Who = Who; C.Pos = C.Home = C.Goal = At;
-	const float K = 1 + .8f * C.F().Stage;
+	static const int Usual[] = { 1, 3, 8, 20 };
+	C.Level = Level > 0 ? Level : Usual[C.F().Stage];
+	const float K = (1 + .8f * C.F().Stage) * std::max(.6f, 1 + .07f * (C.Level - Usual[C.F().Stage]));
 	const float B[] = { 100, 60, 18, 16, 16, 14 };
 	for (int I = 0; I < int(Stat::Count); ++I) C.Base.V[I] = B[I] * K * Rand.Range(.9f, 1.1f);
-	C.Level = C.F().Stage == 0 ? 1 : C.F().Stage == 1 ? 3 : 8;
 	C.Hp = C.Base[Stat::HP]; C.Mp = C.Base[Stat::MP];
 	C.Lifespan = Rand.Range(9, 14);
 	C.Hunger = Rand.Range(.1f, .5f); C.Tired = Rand.Range(0, .4f);
@@ -111,14 +220,20 @@ void World::Start(uint32_t Seed, int WildCount)
 	*this = World();
 	Rand.S = Seed ? Seed : 1;
 	for (int I = 0; I < 26; ++I) Plants.push_back({ RandomSpot({}, Half), Rand.Range(.4f, 1) });
-	Creature& P = Spawn(Emberkin, { 3, 0 }, Owner::Partner);
+	Creature& P = Spawn(Agumon, { 3, 0 }, Owner::Partner);
 	P.Lifespan = 15; P.Hunger = .2f;
-	for (int I = 0; I < WildCount; ++I)
-	{
-		Creature& C = Spawn(Rand.Unit() < .4f ? Dotling : Emberkin, RandomSpot({}, Half), Owner::Wild);
-		C.Age = Rand.Range(0, 6);
-	}
+	Crowd = WildCount;
+	for (int I = 0; I < WildCount; ++I) SpawnWild(16);
 	Log.clear();
+}
+void World::SpawnWild(float Away)
+{
+	Vec At = RandomSpot({}, Half);
+	for (int Try = 0; Try < 20 && Distance(At, Player) < Away; ++Try) At = RandomSpot({}, Half);
+	std::pair<int, int> Kind{ Rand.Unit() < .35f ? Koromon : Agumon, -1 };
+	if (!Here.Roster.empty()) Kind = Here.Roster[Rand.Next() % Here.Roster.size()];
+	Creature& C = Spawn(Kind.first, At, Owner::Wild, Kind.second > 0 ? std::max(1, Kind.second + int(Rand.Next() % 3) - 1) : -1);
+	C.Age = Rand.Range(0, 6);   // how old it will be if it joins you
 }
 
 // ---- growing up ----
@@ -132,14 +247,14 @@ void World::AddExp(Creature& C, float Amount)
 		++C.Level;
 		if (C.Who == Owner::Wild)
 		{
-			// Wild creatures have no gym: they grow in whatever they practise.
+			// Wild creatures have no gym: they grow in whatever they do most.
 			const Deeds& D = C.Did;
 			const float T = D.Fight + D.Forage + D.Guard + .01f;
 			C.Base[Stat::Attack] += 4 * D.Fight / T;
 			C.Base[Stat::Speed] += 3 * D.Forage / T; C.Base[Stat::Brains] += 3 * D.Forage / T;
 			C.Base[Stat::Defence] += 3 * D.Guard / T; C.Base[Stat::HP] += 6 + 14 * D.Guard / T;
 		}
-		Say(Event::LevelUp, C, std::string(C.F().Name) + " reached level " + std::to_string(C.Level));
+		Say(Event::LevelUp, C, C.F().Name + " reached level " + std::to_string(C.Level));
 		TryEvolve(C);
 	}
 }
@@ -148,8 +263,9 @@ void World::TryEvolve(Creature& C)
 	const int To = EvolutionFor(C);
 	if (To < 0) return;
 	const std::string Was = C.F().Name;
+	const bool bHard = To == C.F().Next[3] && To != C.F().Next[0];
 	C.FormIdx = To;
-	for (float& V : C.Base.V) V *= To == Husk ? 1.1f : 1.35f;
+	for (float& V : C.Base.V) V *= bHard ? 1.1f : 1.35f;
 	C.Hp = C.Base[Stat::HP]; C.Mp = C.Base[Stat::MP];
 	for (int S = 0; S < int(Slot::Count); ++S) if (!(C.F().Slots & (1 << S))) C.Worn[S] = -1;
 	Say(Event::Evolved, C, Was + " evolved into " + C.F().Name);
@@ -159,7 +275,7 @@ void World::Rebirth(Creature& C)
 	const float Keep = KeptShare(C.Level);
 	const float Start[] = { 100, 60, 18, 16, 16, 14 };
 	for (int I = 0; I < int(Stat::Count); ++I) C.Base.V[I] = std::max(Start[I], C.Base.V[I] * Keep);
-	C.FormIdx = Dotling; C.Level = 1; C.Exp = 0; C.Age = 0; C.Lives = 3; ++C.Generation;
+	C.FormIdx = Koromon; C.Level = 1; C.Exp = 0; C.Age = 0; C.Lives = 3; ++C.Generation;
 	C.Lifespan = Rand.Range(13, 17); C.Did = {};
 	C.Hunger = .4f; C.Tired = 0; C.Mood = .8f; C.Charge = 0;
 	C.Hp = C.Base[Stat::HP]; C.Mp = C.Base[Stat::MP];
@@ -180,9 +296,9 @@ bool World::GiveOrder(Creature& C, Order O, int Target)
 {
 	if (C.Now == Doing::Downed) return false;
 	const float Will = C.Discipline * .6f + C.Mood * .3f + .25f - C.Hunger * .2f - C.Tired * .1f;
-	if (Rand.Unit() > Will) { Say(Event::Ignored, C, std::string(C.F().Name) + " ignores you"); return false; }
+	if (Rand.Unit() > Will) { Say(Event::Ignored, C, C.F().Name + " ignores you"); return false; }
 	C.Told = O; C.Target = Target; C.OrderDelay = .6f * (1 - C.Discipline); C.Think = 0;
-	Say(Event::Obeyed, C, std::string(C.F().Name) + ": understood");
+	Say(Event::Obeyed, C, C.F().Name + ": understood");
 	return true;
 }
 bool World::Gift(Creature& C)
@@ -193,7 +309,7 @@ bool World::Gift(Creature& C)
 	if (C.Target == 0) C.Target = -1;
 	if (C.Friendship < 1 || Recruit()) return false;
 	C.Who = Owner::Recruit; C.Told = Order::Free; C.Target = -1; C.Now = Doing::Follow;
-	Say(Event::Recruited, C, std::string(C.F().Name) + " joins you, with about " + std::to_string(std::max(0, int(C.Lifespan - C.Age))) + " days left");
+	Say(Event::Recruited, C, C.F().Name + " joins you, with about " + std::to_string(std::max(0, int(C.Lifespan - C.Age))) + " days left");
 	return true;
 }
 void World::Release(Creature& C) { if (C.Who == Owner::Recruit) { C.Who = Owner::Wild; C.Home = C.Pos; C.Friendship = .6f; } }
@@ -223,16 +339,12 @@ float World::Train(Creature& C, Stat S, Grade G)
 
 // ---- living ----
 
-Creature* World::NearestFoe(const Creature& C, float R, bool PreyOnly)
+Creature* World::NearestOwned(const Creature& C, float R)
 {
 	Creature* Best = nullptr;
 	for (Creature& O : All)
 	{
-		if (&O == &C || !O.Alive || O.Now == Doing::Downed) continue;
-		if (C.Who == Owner::Wild && O.Who == Owner::Wild && O.FormIdx == C.FormIdx) continue;
-		if (C.Who != Owner::Wild && O.Who != Owner::Wild) continue;
-		if (O.Who != Owner::Wild && C.Friendship > .3f) continue;
-		if (PreyOnly && O.Base[Stat::HP] + O.Base[Stat::Attack] * 4 > (C.Base[Stat::HP] + C.Base[Stat::Attack] * 4) * 1.1f) continue;
+		if (!O.Alive || O.Who == Owner::Wild || O.Now == Doing::Downed) continue;
 		const float D = Distance(C.Pos, O.Pos);
 		if (D < R) { R = D; Best = &O; }
 	}
@@ -258,66 +370,79 @@ void World::Decide(Creature& C)
 				}
 		return;
 	}
+	// Wild creatures never turn on each other. Only your Digimon can be a target.
 	Creature* Threat = Find(C.Target);
 	const float Health = C.Hp / C.Base[Stat::HP];
-	if (C.SinceHurt < 4 && Threat)
+	if (C.SinceHurt < 5 && Threat && Threat->Now != Doing::Downed)
 	{
-		C.Now = Health < .35f - .2f * C.Aggression ? Doing::Flee : Doing::Guard;
+		C.Now = Health < .35f - .2f * C.Aggression ? Doing::Flee : C.Aggression > .6f ? Doing::Hunt : Doing::Guard;
 		return;
 	}
 	C.Target = -1;
-	if (C.Hunger < .6f && (C.Tired > .85f || Health < .4f)) { C.Now = Doing::Rest; return; }
-	if (C.Territorial > .6f && C.F().Stage > 0)
-		for (Creature& O : All)
-			if (O.Alive && &O != &C && O.Now != Doing::Downed && O.Friendship < .3f && C.Friendship < .3f && O.FormIdx != C.FormIdx && O.F().Stage > 0
-				&& Distance(O.Pos, C.Home) < 7 && Distance(C.Pos, C.Home) < 14)
-			{
-				C.Target = O.Id; C.Now = Doing::Guard; return;
-			}
-	if (C.Hunger > .45f)
+	if (C.Calm <= 0 && C.Friendship < .3f && C.F().Stage > 0 && Health > .4f)
 	{
-		if (C.Aggression > .55f && C.F().Stage > 0 && C.Hunger < .8f && Health > .5f)
-			if (Creature* Prey = NearestFoe(C, 18, true)) { C.Target = Prey->Id; C.Now = Doing::Hunt; return; }
-		C.Now = Doing::Forage;
-		return;
+		const bool Hunter = C.Aggression > .6f, Keeper = C.Territorial > .6f;
+		if (Creature* O = Hunter || Keeper ? NearestOwned(C, Hunter ? 11.f : 7.f) : nullptr)
+			if (Distance(C.Pos, C.Home) < 26) { C.Target = O->Id; C.Now = Hunter ? Doing::Hunt : Doing::Guard; return; }
 	}
+	if (C.Hunger < .6f && (C.Tired > .85f || Health < .4f)) { C.Now = Doing::Rest; return; }
+	if (C.Hunger > .45f) { C.Now = Doing::Forage; return; }
 	C.Now = Doing::Wander;
 	if (Distance(C.Pos, C.Goal) < 1.5f) C.Goal = RandomSpot(C.Territorial > .6f ? C.Home : C.Pos, 14);
 }
 
 bool World::MoveTo(Creature& C, Vec To, float Dt, float Stop, float Pace)
 {
-	const float D = Distance(C.Pos, To);
-	if (D <= Stop + .02f) return true;   // the margin absorbs rounding, or it never quite arrives
-	const float M = std::min(D - Stop, C.Speed() * Pace * Dt) / D;
-	C.Facing = std::atan2(To.Y - C.Pos.Y, To.X - C.Pos.X);
-	C.Pos.X = std::min(Half, std::max(-Half, C.Pos.X + (To.X - C.Pos.X) * M));
-	C.Pos.Y = std::min(Half, std::max(-Half, C.Pos.Y + (To.Y - C.Pos.Y) * M));
+	if (Distance(C.Pos, To) <= Stop + .02f && Clear(C.Pos, To)) return true;   // the margin absorbs rounding, or it never quite arrives
+	const Vec Via = Route(C, To);
+	const bool bLast = Via.X == To.X && Via.Y == To.Y;
+	const float D = Distance(C.Pos, Via);
+	if (D < .01f) return false;
+	const float M = std::min(bLast ? D - Stop : D, C.Speed() * Pace * Dt) / D;
+	const Vec Step{ (Via.X - C.Pos.X) * M, (Via.Y - C.Pos.Y) * M };
+	C.Facing = std::atan2(Step.Y, Step.X);
+	for (const Vec& P : { Vec{ C.Pos.X + Step.X, C.Pos.Y + Step.Y }, Vec{ C.Pos.X + Step.X, C.Pos.Y }, Vec{ C.Pos.X, C.Pos.Y + Step.Y } })
+		if (Walkable(P)) { C.Pos = P; break; }
 	return false;
 }
+void World::KeepApart(float Dt)
+{
+	for (size_t I = 0; I < All.size(); ++I) for (size_t J = I + 1; J < All.size(); ++J)
+	{
+		Creature& A = All[I]; Creature& B = All[J];
+		const float Want = (A.F().Radius + B.F().Radius) * .8f, D = Distance(A.Pos, B.Pos);
+		if (D >= Want || A.Now == Doing::Downed || B.Now == Doing::Downed) continue;
+		const float K = std::min(Want - D, 2 * Dt) / 2, X = D > .01f ? (A.Pos.X - B.Pos.X) / D : 1, Y = D > .01f ? (A.Pos.Y - B.Pos.Y) / D : 0;
+		const Vec PA{ A.Pos.X + X * K, A.Pos.Y + Y * K }, PB{ B.Pos.X - X * K, B.Pos.Y - Y * K };
+		if (Walkable(PA)) A.Pos = PA;
+		if (Walkable(PB)) B.Pos = PB;
+	}
+}
 
-void World::Hurt(Creature& A, Creature& B, const Technique& T)
+void World::Hurt(Creature& A, Creature& B, const Technique& T, bool bSpecial)
 {
 	float Dmg = T.Power * A.AttackWith(T) / std::max(5.f, B.Base[Stat::Defence]) * TypeBonus(A.F().Kind, B.F().Kind) * Rand.Range(.85f, 1.15f);
-	if (B.Now == Doing::Defend) Dmg *= .4f;
+	if (B.Now == Doing::Defend) { Dmg *= .4f; B.Did.Guard += .6f; }
 	B.Hp -= Dmg; B.SinceHurt = 0; A.Charge = Clamp01(A.Charge + .06f); B.Charge = Clamp01(B.Charge + .05f);
-	if (B.Who == Owner::Wild) { B.Target = A.Id; B.Think = std::min(B.Think, .2f); if (A.Who != Owner::Wild) B.Friendship = std::max(-1.f, B.Friendship - .2f); }
+	if (B.Who == Owner::Wild && A.Who != Owner::Wild) { B.Target = A.Id; B.Think = std::min(B.Think, .2f); B.Friendship = std::max(-1.f, B.Friendship - .2f); }
 	(A.Now == Doing::Guard ? A.Did.Guard : A.Did.Fight) += .4f;
-	Say(Event::Hit, B, "", A.Id, Dmg);
+	Say(Event::Hit, B, "", A.Id, Dmg); Log.back().bSpecial = bSpecial;
 	if (B.Hp > 0) return;
 	B.Hp = 0;
-	// Beating something far weaker teaches little.
-	const float Worth = (10 + B.Level * 4.f) * std::min(1.5f, std::max(.1f, float(B.Level) / A.Level));
 	(A.Now == Doing::Guard ? A.Did.Guard : A.Did.Fight) += 2;
 	++A.Wins; A.Target = -1; A.Told = Order::Free;
-	if (A.Who == Owner::Wild) A.Hunger = Clamp01(A.Hunger - .7f);
-	if (B.Who != Owner::Wild) { B.Now = Doing::Downed; B.DownFor = 0; Say(Event::Downed, B, std::string(B.F().Name) + " is down!"); }
-	else if (A.Who == Owner::Wild && (A.Now == Doing::Guard || Rand.Unit() < .6f))
+	if (B.Who != Owner::Wild)
 	{
-		// Most wild fights end with the loser driven off, not killed.
-		B.Hp = B.Base[Stat::HP] * .15f; B.Did.Hardship += 2.5f; B.Home = RandomSpot(B.Pos, 40); B.Goal = B.Home; B.Target = A.Id; B.Now = Doing::Flee; B.Think = 3;
+		// Beating your Digimon is how the wild grows stronger.
+		B.Now = Doing::Downed; B.DownFor = 0;
+		Say(Event::Downed, B, std::string(B.F().Name) + " is down!");
+		for (Creature& O : All) if (O.Who == Owner::Wild && Distance(O.Pos, B.Pos) < 30 && (&O == &A || O.Target == B.Id)) { O.Calm = 40; O.Target = -1; }
+		AddExp(A, 60 + B.Level * 10.f);
+		return;
 	}
-	else Die(B, false);
+	// Fighting something far weaker teaches little. This also covers friendly fire between wild creatures.
+	const float Worth = (10 + B.Level * 4.f) * std::min(1.5f, std::max(.1f, float(B.Level) / A.Level));
+	Die(B, false);
 	AddExp(A, Worth);
 }
 
@@ -325,12 +450,16 @@ void World::Fight(Creature& C, Creature& T, float Dt)
 {
 	const bool Special = C.Mp >= C.F().Special.Cost && (C.Who == Owner::Wild ? C.Charge > .7f : C.Told == Order::Technique);
 	const Technique& Use = Special ? C.F().Special : C.F().Basic;
-	const float Reach = Use.Reach + (C.F().Scale + T.F().Scale) * .4f;
+	const float Reach = Use.Reach + C.F().Radius + T.F().Radius;
 	if (!MoveTo(C, T.Pos, Dt, Reach, 1.35f) || C.Cooldown > 0) return;
 	C.Facing = std::atan2(T.Pos.Y - C.Pos.Y, T.Pos.X - C.Pos.X);
 	C.Cooldown = Special ? 2.4f : 1.5f;
 	if (Special) { C.Mp -= Use.Cost; C.Charge = 0; if (C.Told == Order::Technique) C.Told = Order::Attack; }
-	Hurt(C, T, Use);
+	const Vec At = T.Pos;
+	Hurt(C, T, Use, Special);
+	if (!Special || C.Who != Owner::Wild) return;
+	for (Creature& O : All)   // a wild special is careless: it also catches wild creatures beside its target
+		if (&O != &C && O.Alive && O.Who == Owner::Wild && Distance(O.Pos, At) < 2.5f) Hurt(C, O, Use, true);
 }
 
 void World::Act(Creature& C, float Dt)
@@ -356,17 +485,17 @@ void World::Act(Creature& C, float Dt)
 		{
 			const float Bite = std::min(Best->Amount, .25f * Dt);
 			Best->Amount -= Bite; C.Hunger = Clamp01(C.Hunger - Bite * 1.2f);
-			C.Did.Forage += Bite * .7f; AddExp(C, Bite * 40);
+			C.Did.Forage += Bite * .7f;
 			if (C.Hunger > .08f && Best->Amount > .05f && C.SinceHurt > 2) C.Think = .5f;
 		}
 		break;
 	}
 	case Doing::Rest: C.Tired = Clamp01(C.Tired - Dt / 60); if (C.Tired > .1f && C.Hunger < .7f && C.SinceHurt > 2) C.Think = .5f; break;
-	case Doing::Wander: MoveTo(C, C.Goal, Dt, 1, .55f); C.Did.Forage += Dt * .0005f; if (C.Who == Owner::Wild) AddExp(C, Dt * .03f); break;
+	case Doing::Wander: MoveTo(C, C.Goal, Dt, 1, .55f); C.Did.Forage += Dt * .0005f; break;
 	case Doing::Follow:
 	{
-		const float Side = C.Who == Owner::Partner ? 1.6f : -1.6f;
-		MoveTo(C, { Player.X - 1.5f, Player.Y + Side }, Dt, .6f, Distance(C.Pos, Player) > 6 ? 2.f : 1.1f);
+		const float Far = Distance(C.Pos, Player), Gap = C.Who == Owner::Partner ? 1.1f : 1.9f;
+		if (!MoveTo(C, Player, Dt, Gap + C.F().Radius * .6f, Far > 5 ? 1.9f : Far > 2.8f ? 1.2f : .8f)) C.Did.Forage += Dt * .004f;
 		break;
 	}
 	default: break;
@@ -376,7 +505,9 @@ void World::Act(Creature& C, float Dt)
 void World::Live(Creature& C, float Dt)
 {
 	const float Days = Dt / DaySeconds;
-	C.Age += Days; C.SinceHurt += Dt; C.Cooldown -= Dt; C.Think -= Dt;
+	const bool Wild = C.Who == Owner::Wild;
+	if (!Wild) C.Age += Days;
+	C.WayAge += Dt; C.SinceHurt += Dt; C.Calm -= Dt; C.Cooldown -= Dt; C.Think -= Dt;
 	C.Hunger = Clamp01(C.Hunger + Days * 1.6f); C.Tired = Clamp01(C.Tired + Days * .9f);
 	C.Mp = std::min(C.Base[Stat::MP], C.Mp + Dt * 1.2f);
 	if (C.Who != Owner::Wild) { C.Mood = Clamp01(C.Mood - Days * (C.Hunger > .7f ? 1.2f : .1f)); if (C.Now == Doing::Follow) C.Tired = Clamp01(C.Tired - Days * .5f); }
@@ -393,9 +524,9 @@ void World::Live(Creature& C, float Dt)
 		else Die(C, false);
 		return;
 	}
-	if (C.Hunger >= 1) { C.Hp -= C.Base[Stat::HP] * Days * 1.5f; C.Did.Hardship += Days * 6; }
+	if (C.Hunger >= 1 && !Wild) { C.Hp -= C.Base[Stat::HP] * Days * 1.5f; C.Did.Hardship += Days * 6; }
 	else if (C.SinceHurt > 6) C.Hp = std::min(C.Base[Stat::HP], C.Hp + C.Base[Stat::HP] * Dt * (C.Now == Doing::Rest ? .03f : .008f));
-	if (C.Age >= C.Lifespan) Die(C, true);
+	if (!Wild && C.Age >= C.Lifespan) Die(C, true);
 	else if (C.Hp <= 0) { C.Hp = 0; Die(C, false); }
 }
 
@@ -403,17 +534,8 @@ void World::Step(float Dt)
 {
 	Time += Dt;
 	for (Food& P : Plants) P.Amount = std::min(1.f, P.Amount + Dt / (DaySeconds * .45f));
-	// Newcomers wander in from neighbouring regions when this one is nearly empty.
-	if (WildAlive() < 7 && Rand.Unit() < Dt / (DaySeconds * .25f))
-	{
-		Creature& C = Spawn(Rand.Unit() < .5f ? Dotling : Emberkin, { Rand.Unit() < .5f ? -Half : Half, Rand.Range(-Half, Half) }, Owner::Wild);
-		C.Age = Rand.Range(0, 3); C.Home = C.Goal = RandomSpot({}, Half * .6f);
-	}
-	float Supply = 0;
-	for (const Food& P : Plants) Supply += P.Amount;
-	Supply /= std::max<size_t>(1, Plants.size());
-	const int Wild = WildAlive();
-	const size_t N = All.size();   // hatchlings start living next step
+	if (WildAlive() < Crowd && Rand.Unit() < Dt / 20) SpawnWild(Here.Walk.empty() ? 24.f : 9.f);
+	const size_t N = All.size();
 	for (size_t I = 0; I < N; ++I)
 	{
 		if (!All[I].Alive) continue;
@@ -423,15 +545,8 @@ void World::Step(float Dt)
 		if (C.OrderDelay > 0) C.OrderDelay -= Dt;
 		else if (C.Think <= 0) { C.Think = Rand.Range(.6f, 1.2f); Decide(C); }
 		Act(C, Dt);
-		if (C.Who == Owner::Wild && C.F().Stage > 0 && C.Age > 2 && !C.Old() && C.Hunger < .5f
-			&& Rand.Unit() < Dt / DaySeconds * .6f * Supply * std::max(0.f, 1 - Wild / 45.f))
-		{
-			const float Ag = C.Aggression, Te = C.Territorial; const Vec At = RandomSpot(C.Pos, 4);
-			Creature& B = Spawn(Dotling, At, Owner::Wild);   // invalidates C
-			B.Aggression = Clamp01(Ag + Rand.Range(-.25f, .25f)); B.Territorial = Clamp01(Te + Rand.Range(-.25f, .25f));
-			Say(Event::Hatched, B, "An egg hatched");
-		}
 	}
+	KeepApart(Dt);
 	All.erase(std::remove_if(All.begin(), All.end(), [](const Creature& C) { return !C.Alive; }), All.end());
 }
 }

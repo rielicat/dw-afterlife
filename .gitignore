@@ -17,3 +17,5 @@ DerivedDataCache/
 .vs/
 *.sln
 *.VC.db
+Content/Developers/
+Content/Collections/
