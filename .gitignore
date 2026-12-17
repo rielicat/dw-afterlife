@@ -1,0 +1,19 @@
+# Everything derived from the original discs stays local. Never commit it.
+/work/
+*.bin
+*.iso
+*.cue
+*.img
+*.exe
+__pycache__/
+.venv/
+/local.json
+
+# Unreal
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.VC.db
